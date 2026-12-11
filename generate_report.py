@@ -1093,7 +1093,7 @@ def run_league_analysis():
         """
         mvp_cards_html += card_html
 
-now_est = datetime.now(ZoneInfo("America/Toronto")).strftime("%b %d, %Y • %I:%M %p %Z")
+    now_est = datetime.now(ZoneInfo("America/Toronto")).strftime("%b %d, %Y • %I:%M %p %Z")
 
     handout_html = f"""
     <!DOCTYPE html>
@@ -1332,7 +1332,7 @@ now_est = datetime.now(ZoneInfo("America/Toronto")).strftime("%b %d, %Y • %I:%
     </html>
     """
 
-os.makedirs("public", exist_ok=True)
+    os.makedirs("public", exist_ok=True)
     output_path = os.path.join("public", "index.html")
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(handout_html)
