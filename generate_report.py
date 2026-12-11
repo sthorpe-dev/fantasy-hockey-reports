@@ -335,7 +335,7 @@ def run_league_analysis():
         for sp in sps:
             sp_to_week[sp] = w
 
-current_matchup_period = general_data.get("status", {}).get("currentMatchupPeriod", 1)
+    current_matchup_period = general_data.get("status", {}).get("currentMatchupPeriod", 1)
 
     weekly_stats = {}
     for matchup in schedule:
