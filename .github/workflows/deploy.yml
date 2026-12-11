@@ -1,0 +1,55 @@
+name: Refresh Fantasy Hockey Report
+
+on:
+  schedule:
+    # Runs 4x daily in UTC:
+    # 09:00 UTC (4:00 AM EST / 5:00 AM EDT) - right after late West Coast NHL games end
+    # 15:00 UTC (10:00 AM EST), 21:00 UTC (4:00 PM EST), 03:00 UTC (10:00 PM EST)
+    - cron: '0 3,9,15,21 * * *'
+  workflow_dispatch: # Enables a manual "Run workflow" button in GitHub
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run ESPN analysis script
+        env:
+          ESPN_S2: ${{ secrets.ESPN_S2 }}
+          SWID: ${{ secrets.SWID }}
+        run: python generate_report.py
+
+      - name: Package HTML for GitHub Pages
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./public
+
+      - name: Publish to live site
+        id: deployment
+        uses: actions/deploy-pages@v5
