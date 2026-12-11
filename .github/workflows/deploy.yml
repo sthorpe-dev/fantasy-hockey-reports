@@ -2,11 +2,9 @@ name: Refresh Fantasy Hockey Report
 
 on:
   schedule:
-    # Runs 4x daily in UTC:
-    # 09:00 UTC (4:00 AM EST / 5:00 AM EDT) - right after late West Coast NHL games end
-    # 15:00 UTC (10:00 AM EST), 21:00 UTC (4:00 PM EST), 03:00 UTC (10:00 PM EST)
+    # Runs 4x daily in UTC (4 AM, 10 AM, 4 PM, 10 PM EST)
     - cron: '0 3,9,15,21 * * *'
-  workflow_dispatch: # Enables a manual "Run workflow" button in GitHub
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -21,10 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -49,6 +44,16 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: ./public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for artifact indexing
+        run: sleep 30
 
       - name: Publish to live site
         id: deployment
