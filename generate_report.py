@@ -139,7 +139,15 @@ def resolve_team_name(team):
 def fetch_espn_data(params, headers=None):
     url = f"https://lm-api-reads.fantasy.espn.com/apis/v3/games/fhl/seasons/{SEASON_YEAR}/segments/0/leagues/{LEAGUE_ID}"
     cookies = {"espn_s2": ESPN_S2, "SWID": SWID}
-    response = requests.get(url, params=params, headers=headers, cookies=cookies)
+    req_headers = {
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+        "Pragma": "no-cache",
+    }
+    if headers:
+        req_headers.update(headers)
+    query_params = dict(params) if params else {}
+    query_params["_cb"] = int(datetime.now().timestamp())
+    response = requests.get(url, params=query_params, headers=req_headers, cookies=cookies)
     if response.status_code != 200:
         raise RuntimeError(
             f"Failed to fetch ESPN data (Status: {response.status_code}). Check cookies."
@@ -153,6 +161,16 @@ def get_daily_team_activity(
     skater_gp = {t_id: 0 for t_id in team_ids}
     goalie_starts = {t_id: 0 for t_id in team_ids}
     player_weekly_stats = {t_id: {} for t_id in team_ids}
+    # Live boxscore accumulators for the active week
+    live_team_totals = {
+        t_id: {
+            "skater_sums": {s: 0.0 for s in active_skater_stat_ids},
+            "skater_toi_sec": 0.0,
+            "g_wins": 0.0, "g_losses": 0.0, "g_otl": 0.0,
+            "g_saves": 0.0, "g_sa": 0.0, "g_ga": 0.0, "g_toi_sec": 0.0, "g_so": 0.0
+        }
+        for t_id in team_ids
+    }
 
     for sp_id in scoring_periods:
         try:
@@ -181,7 +199,6 @@ def get_daily_team_activity(
                     for entry in entries:
                         slot_id = entry.get("lineupSlotId")
                         is_active_slot = slot_id not in BENCH_IR_SLOTS
-
                         player = entry.get("playerPoolEntry", {}).get("player", {})
 
                         p_id = player.get("id")
@@ -196,7 +213,10 @@ def get_daily_team_activity(
                         today_s_dict = {}
 
                         for stat_split in player_stats:
-                            if str(stat_split.get("statSourceId")) == "0":
+                            if (
+                                str(stat_split.get("statSourceId")) == "0"
+                                and stat_split.get("scoringPeriodId") == sp_id
+                            ):
                                 s_dict = stat_split.get("stats", {})
                                 if s_dict and len(s_dict) > 0:
                                     played_today = True
@@ -213,8 +233,29 @@ def get_daily_team_activity(
                                     else:
                                         if float(today_s_dict.get("6", 0.0)) > 0 or float(today_s_dict.get("27", 0.0)) > 0:
                                             goalie_starts[team_id] += 1
+
+                                    if fetch_player_stats:
+                                        lt = live_team_totals[team_id]
+                                        lt["g_wins"] += float(today_s_dict.get("1", 0.0))
+                                        lt["g_losses"] += float(today_s_dict.get("2", 0.0))
+                                        lt["g_otl"] += float(today_s_dict.get("3", 0.0))
+                                        lt["g_ga"] += float(today_s_dict.get("4", today_s_dict.get("9", 0.0)))
+                                        lt["g_sa"] += float(today_s_dict.get("5", 0.0))
+                                        lt["g_saves"] += float(today_s_dict.get("6", 0.0))
+                                        lt["g_so"] += float(today_s_dict.get("7", 0.0))
+                                        lt["g_toi_sec"] += float(today_s_dict.get("27", today_s_dict.get("25", 0.0)))
                                 else:
                                     skater_gp[team_id] += 1
+                                    if fetch_player_stats:
+                                        lt = live_team_totals[team_id]
+                                        for s_id in active_skater_stat_ids:
+                                            if s_id != "8" and s_id in today_s_dict:
+                                                lt["skater_sums"][s_id] += float(today_s_dict[s_id])
+                                        # Total Skater TOI in seconds (ESPN raw stat ID 27 / 25 / 8)
+                                        if "27" in today_s_dict:
+                                            lt["skater_toi_sec"] += float(today_s_dict["27"])
+                                        elif "8" in today_s_dict:
+                                            lt["skater_toi_sec"] += float(today_s_dict["8"])
 
                             if fetch_player_stats and not is_goalie:
                                 if p_name not in player_weekly_stats[team_id]:
@@ -227,7 +268,7 @@ def get_daily_team_activity(
                                         player_weekly_stats[team_id][p_name][s_id] += float(today_s_dict[s_id])
 
     if fetch_player_stats:
-        return skater_gp, goalie_starts, player_weekly_stats
+        return skater_gp, goalie_starts, player_weekly_stats, live_team_totals
     return skater_gp, goalie_starts
 
 
@@ -389,7 +430,32 @@ def run_league_analysis():
         )
 
         if is_latest:
-            skaters, goalies, lw_player_stats = result
+            skaters, goalies, lw_player_stats, live_totals = result
+            for t_id, lt in live_totals.items():
+                if t_id not in weekly_stats[week]:
+                    weekly_stats[week][t_id] = {}
+                # Update counting skater stats whenever live boxscore >= overnight cumulativeScore
+                for s_id, live_val in lt["skater_sums"].items():
+                    if s_id != "8" and live_val > weekly_stats[week][t_id].get(s_id, 0):
+                        weekly_stats[week][t_id][s_id] = live_val
+                # Update Skater ATOI (stat 8) if tracked and games played > 0
+                if "8" in active_stat_ids and skaters.get(t_id, 0) > 0 and lt["skater_toi_sec"] > 0:
+                    weekly_stats[week][t_id]["8"] = lt["skater_toi_sec"] / skaters[t_id]
+                # Update Goalie counting & rate stats live if goalie minutes exist
+                if lt["g_saves"] > 0 or lt["g_sa"] > 0 or lt["g_toi_sec"] > 0:
+                    if "1" in active_stat_ids:
+                        weekly_stats[week][t_id]["1"] = max(lt["g_wins"], weekly_stats[week][t_id].get("1", 0))
+                    if "6" in active_stat_ids:
+                        weekly_stats[week][t_id]["6"] = max(lt["g_saves"], weekly_stats[week][t_id].get("6", 0))
+                    if "7" in active_stat_ids:
+                        weekly_stats[week][t_id]["7"] = max(lt["g_so"], weekly_stats[week][t_id].get("7", 0))
+                    if "11" in active_stat_ids and (lt["g_saves"] + lt["g_ga"]) > 0:
+                        sa = lt["g_sa"] if lt["g_sa"] >= lt["g_saves"] else (lt["g_saves"] + lt["g_ga"])
+                        weekly_stats[week][t_id]["11"] = lt["g_saves"] / sa
+                    if "10" in active_stat_ids and lt["g_toi_sec"] > 0:
+                        weekly_stats[week][t_id]["10"] = (lt["g_ga"] * 3600.0) / lt["g_toi_sec"]
+                    if "12" in active_stat_ids and goalies.get(t_id, 0) > 0:
+                        weekly_stats[week][t_id]["12"] = lt["g_wins"] / goalies[t_id]
         else:
             skaters, goalies = result
 
@@ -738,7 +804,7 @@ def run_league_analysis():
 
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', bbox_inches='tight', dpi=110)
+    fig.savefig(buf, format='webp', bbox_inches='tight', dpi=100)
     buf.seek(0)
     chart_base64 = base64.b64encode(buf.read()).decode('utf-8')
     plt.close(fig)
@@ -757,7 +823,7 @@ def run_league_analysis():
 
     chart_html = f'''
     <div style="display: inline-block; position: relative; width: 100%; text-align: left;">
-        <img src="data:image/png;base64,{chart_base64}" style="max-width: 100%; height: auto; border-radius: 8px;">
+        <img src="data:image/webp;base64,{chart_base64}" decoding="async" style="max-width: 100%; height: auto; border-radius: 8px;">
         <div style="position: absolute; top: 15px; right: 15px; background: #8b5cf6; color: #ffffff; padding: 8px 12px; border-radius: 8px; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.15);">
             <span style="font-weight: 700; font-size: 11px;">🧙‍♂️ Average Goalie Voodoo</span><br>
             <span style="font-weight: 500; font-size: 9px;">(Save %)</span><br>
@@ -1100,12 +1166,22 @@ def run_league_analysis():
     <html>
     <head>
         <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <meta name="viewport" content="width=1190">
+        <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
         <title>{league_name} - All-Play Report</title>
         <style>
+            *, *::before, *::after {{
+                -webkit-text-size-adjust: none !important;
+                text-size-adjust: none !important;
+            }}
             html, body {{
-                -webkit-text-size-adjust: 100%;
-                text-size-adjust: 100%;
+                margin: 0;
+                padding: 0;
+                background-color: #f1f5f9;
+            }}
+            .rvi-section {{
+                content-visibility: auto;
+                contain-intrinsic-size: 900px;
             }}
             .family-tree ul {{
                 padding-top: 10px;
@@ -1183,9 +1259,9 @@ def run_league_analysis():
             }}
         </style>
     </head>
-    <body style="background-color: #f1f5f9; padding: 12px; margin: 0; overflow-x: hidden;">
-        <div id="scale-wrapper" style="width: 100%; overflow: hidden; margin: 0 auto;">
-        <div id="report-card" style="font-family: 'Segoe UI', Helvetica, Arial, sans-serif; width: 1150px; background: #ffffff; padding: 24px; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.08); box-sizing: border-box; transform-origin: top left;">
+    <body style="background-color: #f1f5f9; padding: 12px; margin: 0;">
+        <div id="scale-wrapper" style="width: 100%; margin: 0 auto;">
+        <div id="report-card" style="font-family: 'Segoe UI', Helvetica, Arial, sans-serif; width: 1150px; margin: 0 auto; background: #ffffff; padding: 24px; border: 1px solid #cbd5e1; border-radius: 12px; box-sizing: border-box;">
             <!-- Header Banner -->
             <div style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); color: #ffffff; padding: 20px 24px; border-radius: 8px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center;">
                 <div>
@@ -1324,7 +1400,7 @@ def run_league_analysis():
             </div>
 
             <!-- Section 4: Roster Value Index MVPs ("Second Page") -->
-            <div style="margin-top: 48px; padding-top: 24px; border-top: 2px dashed #cbd5e1; page-break-before: always; width: 100%;">
+            <div class="rvi-section" style="margin-top: 48px; padding-top: 24px; border-top: 2px dashed #cbd5e1; page-break-before: always; width: 100%;">
                 <h2 style="font-size: 15px; color: #0f172a; margin: 0 0 6px 0; border-bottom: 2.5px solid #14b8a6; padding-bottom: 6px; display: inline-block; font-weight: 700;">💎 Skater Roster Value Index (RVI) - Week {latest_week}</h2>
                 <p style="font-size: 11px; color: #64748b; margin: 0 0 16px 0; line-height: 1.4;">The <strong>Roster Value Index (RVI)</strong> evaluates a skater's counting stats relative exclusively to the rest of their own team, <strong>including bench players, normalized on a per-game basis</strong>. An RVI score of 100.0 means the player led their team in per-game production across every single active skater category.</p>
                 <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px;">
@@ -1335,45 +1411,53 @@ def run_league_analysis():
         </div>
         </div>
         <script>
-            let lastFrameWidth = 0;
-            function fitReportToFrame() {{
-                const wrapper = document.getElementById('scale-wrapper');
-                const card = document.getElementById('report-card');
-                if (!wrapper || !card) return;
+            (function() {{
+                const CURRENT_BUILD = "__BUILD_TS__";
+                // 1. Auto-bust stale GitHub Pages / Google Sites iframe cache
+                fetch('version.json?_t=' + Date.now(), {{ cache: 'no-store' }})
+                    .then(function(r) {{ return r.ok ? r.json() : null; }})
+                    .then(function(data) {{
+                        if (data && data.v && data.v !== CURRENT_BUILD && CURRENT_BUILD.indexOf('BUILD_TS') === -1) {{
+                            const url = new URL(window.location.href);
+                            url.searchParams.set('v', data.v);
+                            window.location.replace(url.toString());
+                        }}
+                    }})
+                    .catch(function() {{}});
 
-                const availableWidth = document.documentElement.clientWidth - 24;
-                if (Math.abs(availableWidth - lastFrameWidth) < 10) return;
-                lastFrameWidth = availableWidth;
-
-                const targetWidth = 1150;
-                card.style.zoom = '1';
-
-                if (availableWidth > 0 && availableWidth < targetWidth) {{
-                    const scale = availableWidth / targetWidth;
-                    card.style.transform = 'scale(' + scale.toFixed(4) + ')';
-                    wrapper.style.width = availableWidth + 'px';
-                    wrapper.style.height = Math.ceil(card.offsetHeight * scale + 8) + 'px';
-                }} else {{
-                    card.style.transform = 'none';
-                    wrapper.style.width = targetWidth + 'px';
-                    wrapper.style.height = 'auto';
+                // 2. Zero-GPU-texture scaling ONLY inside Google Sites iframe
+                // Never uses transform: scale() so iOS WebKit never allocates giant GPU layers
+                const inIframe = (window.self !== window.top);
+                let initialScaled = false;
+                function fitIframeOnce() {{
+                    if (!inIframe) return;
+                    const card = document.getElementById('report-card');
+                    if (!card) return;
+                    const frameW = document.documentElement.clientWidth - 16;
+                    if (frameW > 0 && frameW < 1150) {{
+                        card.style.zoom = (frameW / 1150).toFixed(4);
+                    }} else {{
+                        card.style.zoom = '1';
+                    }}
+                    initialScaled = true;
                 }}
-            }}
-            window.addEventListener('load', fitReportToFrame);
-            window.addEventListener('orientationchange', function() {{
-                lastFrameWidth = 0;
-                setTimeout(fitReportToFrame, 250);
-            }});
-            window.addEventListener('resize', fitReportToFrame);
+                window.addEventListener('load', fitIframeOnce);
+                window.addEventListener('orientationchange', function() {{
+                    setTimeout(fitIframeOnce, 300);
+                }});
+            }})();
         </script>
     </body>
     </html>
     """
 
+    build_ts = str(int(datetime.now().timestamp()))
     os.makedirs("public", exist_ok=True)
     output_path = os.path.join("public", "index.html")
     with open(output_path, "w", encoding="utf-8") as f:
-        f.write(handout_html)
+        f.write(handout_html.replace("__BUILD_TS__", build_ts))
+    with open(os.path.join("public", "version.json"), "w", encoding="utf-8") as f:
+        f.write(f'{{"v": "{build_ts}"}}')
     print(f"Report generated at {output_path} ({now_est})")
 
 # Run analysis
