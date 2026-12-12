@@ -1100,7 +1100,7 @@ def run_league_analysis():
     <html>
     <head>
         <meta charset="utf-8">
-        <meta name="viewport" content="width=1200, user-scalable=yes">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>{league_name} - All-Play Report</title>
         <style>
             .family-tree ul {{
@@ -1179,8 +1179,9 @@ def run_league_analysis():
             }}
         </style>
     </head>
-    <body style="background-color: #f1f5f9; padding: 20px; margin: 0; min-width: 1200px;">
-        <div style="font-family: 'Segoe UI', Helvetica, Arial, sans-serif; width: 1150px; margin: 0 auto; background: #ffffff; padding: 24px; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); box-sizing: border-box;">
+    <body style="background-color: #f1f5f9; padding: 12px; margin: 0; overflow-x: hidden;">
+        <div id="scale-wrapper" style="width: 100%; overflow: hidden; display: flex; justify-content: center;">
+        <div id="report-card" style="font-family: 'Segoe UI', Helvetica, Arial, sans-serif; width: 1150px; flex-shrink: 0; background: #ffffff; padding: 24px; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); box-sizing: border-box; transform-origin: top center;">
             <!-- Header Banner -->
             <div style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); color: #ffffff; padding: 20px 24px; border-radius: 8px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center;">
                 <div>
@@ -1328,6 +1329,26 @@ def run_league_analysis():
             </div>
 
         </div>
+        </div>
+        <script>
+            function fitReportToFrame() {{
+                const wrapper = document.getElementById('scale-wrapper');
+                const card = document.getElementById('report-card');
+                if (!wrapper || !card) return;
+                const availableWidth = document.documentElement.clientWidth - 24;
+                const targetWidth = 1150;
+                if (availableWidth < targetWidth) {{
+                    const scale = availableWidth / targetWidth;
+                    card.style.transform = 'scale(' + scale + ')';
+                    wrapper.style.height = Math.ceil(card.offsetHeight * scale + 16) + 'px';
+                }} else {{
+                    card.style.transform = 'none';
+                    wrapper.style.height = 'auto';
+                }}
+            }}
+            window.addEventListener('load', fitReportToFrame);
+            window.addEventListener('resize', fitReportToFrame);
+        </script>
     </body>
     </html>
     """
