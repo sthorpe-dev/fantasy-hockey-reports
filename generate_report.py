@@ -738,7 +738,7 @@ def run_league_analysis():
 
     plt.tight_layout()
     buf = io.BytesIO()
-    fig.savefig(buf, format='png', bbox_inches='tight', dpi=150)
+    fig.savefig(buf, format='png', bbox_inches='tight', dpi=110)
     buf.seek(0)
     chart_base64 = base64.b64encode(buf.read()).decode('utf-8')
     plt.close(fig)
@@ -941,7 +941,7 @@ def run_league_analysis():
     <div style="display: flex; flex-direction: column; flex-grow: 1; gap: 8px;">
 
         <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-            <div style="overflow-y: auto; max-height: 250px; padding-right: 4px;">
+            <div style="overflow-y: auto; max-height: 250px; padding-right: 4px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;">
                 {podium_inner_html}
             </div>
         </div>
@@ -1188,7 +1188,7 @@ def run_league_analysis():
                     <h1 style="margin: 0; font-size: 24px; font-weight: 700; letter-spacing: 0.5px;">{league_name}</h1>
                     <p style="margin: 4px 0 0 0; color: #93c5fd; font-size: 14px; font-weight: 500;">All-Play Hypothetical Matchup Analysis</p>
                 </div>
-                <div style="text-align: right; background: rgba(255,255,255,0.12); padding: 8px 16px; border-radius: 6px; backdrop-filter: blur(4px);">
+                <div style="text-align: right; background: rgba(255,255,255,0.14); padding: 8px 16px; border-radius: 6px;">
                     <span style="display: block; font-size: 11px; text-transform: uppercase; color: #cbd5e1; font-weight: 600;">Evaluation Period</span>
                     <span style="font-size: 16px; font-weight: 700; color: #ffffff;">{season_str}</span>
                     <span style="display: block; font-size: 10px; color: #93c5fd; margin-top: 3px;">Updated: {now_est}</span>
@@ -1331,22 +1331,30 @@ def run_league_analysis():
         </div>
         </div>
         <script>
+            let lastFrameWidth = 0;
             function fitReportToFrame() {{
                 const wrapper = document.getElementById('scale-wrapper');
                 const card = document.getElementById('report-card');
                 if (!wrapper || !card) return;
                 const availableWidth = document.documentElement.clientWidth - 24;
+                if (Math.abs(availableWidth - lastFrameWidth) < 10) return;
+                lastFrameWidth = availableWidth;
+
                 const targetWidth = 1150;
-                if (availableWidth < targetWidth) {{
-                    const scale = availableWidth / targetWidth;
-                    card.style.transform = 'scale(' + scale + ')';
-                    wrapper.style.height = Math.ceil(card.offsetHeight * scale + 16) + 'px';
+                card.style.transform = 'none';
+                wrapper.style.height = 'auto';
+
+                if (availableWidth > 0 && availableWidth < targetWidth) {{
+                    card.style.zoom = (availableWidth / targetWidth).toFixed(4);
                 }} else {{
-                    card.style.transform = 'none';
-                    wrapper.style.height = 'auto';
+                    card.style.zoom = '1';
                 }}
             }}
             window.addEventListener('load', fitReportToFrame);
+            window.addEventListener('orientationchange', function() {{
+                lastFrameWidth = 0;
+                setTimeout(fitReportToFrame, 250);
+            }});
             window.addEventListener('resize', fitReportToFrame);
         </script>
     </body>
