@@ -3,7 +3,7 @@ name: Refresh Fantasy Hockey Report
 on:
   schedule:
     # Runs 4x daily in UTC (4 AM, 10 AM, 4 PM, 10 PM EST)
-    - cron: '0 3,9,15,21 * * *'
+    - cron: '17 0,1,2,3,4,5 * * *'
   workflow_dispatch:
   push:
     branches:
