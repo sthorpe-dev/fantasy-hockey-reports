@@ -45,8 +45,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ -d "archive" ]; then
+            mkdir -p /tmp/archive_stage
+            cp -a archive/. /tmp/archive_stage/
+            git fetch origin main
+            git reset --hard FETCH_HEAD
+            mkdir -p archive
+            cp -a /tmp/archive_stage/. archive/
             git add archive/
-            git diff --staged --quiet || (git commit -m "Archive weekly report snapshot [skip ci]" && git pull --rebase && git push)
+            git diff --staged --quiet || (git commit -m "Archive weekly report snapshot [skip ci]" && git push origin HEAD:main)
           fi
 
       - name: Package HTML for GitHub Pages
