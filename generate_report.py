@@ -1,14 +1,15 @@
-import os
-import io
 import base64
-import warnings
+import glob
+import io
+import json
+import os
+import shutil
 import urllib.parse
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from itertools import combinations
+
 import matplotlib
-matplotlib.use("Agg")  # Required for headless servers (must sit ABOVE pyplot)
-import matplotlib.colors as colors
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 import requests
@@ -27,12 +28,9 @@ if hasattr(matplotlib, "colormaps") and not hasattr(
 # ==========================================
 LEAGUE_ID = "2070769" #Paste from ESPN League URL
 SEASON_YEAR = 2027
-
 MIN_GOALIE_STARTS = 3
+WEEKLY_ADD_CAP = 7
 EXCLUDE_WEEKS = [] #Update to current week+1
-
-# True  = Live mid-week scoreboard (updates throughout the week as NHL games finish)
-# False = Finalized weekly recap only (locks to last finished week; auto-rolls over Monday morning)
 INCLUDE_IN_PROGRESS_WEEK = True
 
 ESPN_S2_RAW = os.environ.get("ESPN_S2", "")
@@ -44,96 +42,82 @@ if not ESPN_S2_RAW or not SWID:
 ESPN_S2 = urllib.parse.unquote(ESPN_S2_RAW)
 LOWER_IS_BETTER_IDS = []
 
-TARGET_CATEGORIES = [
-    "Goals",
-    "Assists",
-    "Points",
-    "Shots",
-    "Hits",
-    "Blocks",
-    "Defencemen Points",
-    "Special Teams Points",
-    "Goalie Wins",
-    "Goalie Saves",
-    "Goalie Save %",
-]
-
+# Master ESPN Fantasy Hockey Stat Dictionary (covers standard + custom H2H leagues)
 EXACT_STAT_MAP = {
-    "13": "Goals",
-    "14": "Assists",
-    "16": "Points",
-    "29": "Shots",
-    "31": "Hits",
-    "32": "Blocks",
-    "33": "Defencemen Points",
-    "37": "Special Teams Points",
-    "1": "Goalie Wins",
-    "6": "Goalie Saves",
-    "11": "Goalie Save %",
+    "13": {"name": "Goals", "abbr": "G", "lower_is_better": False, "is_goalie": False},
+    "14": {"name": "Assists", "abbr": "A", "lower_is_better": False, "is_goalie": False},
+    "15": {"name": "Plus/Minus", "abbr": "+/-", "lower_is_better": False, "is_goalie": False},
+    "16": {"name": "Points", "abbr": "PTS", "lower_is_better": False, "is_goalie": False},
+    "17": {"name": "Penalty Minutes", "abbr": "PIM", "lower_is_better": False, "is_goalie": False},
+    "29": {"name": "Shots on Goal", "abbr": "SOG", "lower_is_better": False, "is_goalie": False},
+    "31": {"name": "Hits", "abbr": "HIT", "lower_is_better": False, "is_goalie": False},
+    "32": {"name": "Blocked Shots", "abbr": "BLK", "lower_is_better": False, "is_goalie": False},
+    "33": {"name": "Defensemen Points", "abbr": "DEF", "lower_is_better": False, "is_goalie": False},
+    "38": {"name": "Power Play Points", "abbr": "PPP", "lower_is_better": False, "is_goalie": False},
+    "39": {"name": "Shorthanded Points", "abbr": "SHP", "lower_is_better": False, "is_goalie": False},
+    "23": {"name": "Faceoffs Won", "abbr": "FOW", "lower_is_better": False, "is_goalie": False},
+    "8":  {"name": "Average Time on Ice", "abbr": "ATOI", "lower_is_better": False, "is_goalie": False},
+    "1":  {"name": "Wins", "abbr": "W", "lower_is_better": False, "is_goalie": True},
+    "6":  {"name": "Saves", "abbr": "SV", "lower_is_better": False, "is_goalie": True},
+    "7":  {"name": "Shutouts", "abbr": "SO", "lower_is_better": False, "is_goalie": True},
+    "9":  {"name": "Goals Against", "abbr": "GA", "lower_is_better": True, "is_goalie": True},
+    "10": {"name": "Goals Against Average", "abbr": "GAA", "lower_is_better": True, "is_goalie": True},
+    "11": {"name": "Save Percentage", "abbr": "SV%", "lower_is_better": False, "is_goalie": True},
+    "12": {"name": "Win Percentage", "abbr": "W%", "lower_is_better": False, "is_goalie": True},
 }
 
-# Lineup slot IDs for Bench / IR (excluded from active skater GP)
-BENCH_IR_SLOTS = {7, 8, 9, 12, 13, 16, 17}
+# Preferred display order for categories (auto-detects active ones from ESPN mSettings)
+PREFERRED_STAT_ORDER = [
+    "13", "14", "16", "15", "38", "39", "33", "29", "31", "32", "17", "23", "8",
+    "1", "12", "10", "11", "6", "7", "9"
+]
 
-# ==========================================
+# Bench (7) and IR (8) slot IDs in ESPN Fantasy Hockey
+BENCH_IR_SLOTS = {7, 8}
+
+
+# ==============================================================================
 # 2. HELPER FUNCTIONS
-# ==========================================
-def is_goalie_stat(cat_name):
-    """Strictly identifies goalie stats to prevent skater-stat contamination."""
-    cat = cat_name.lower().strip()
-    if "goalie" in cat: return True
-    if "gaa" in cat: return True
-    if "sv%" in cat or "save" in cat: return True
-    if "shutout" in cat or cat in ["so", "sho"]: return True
-    if cat in ["wins", "w"]: return True
-    if "win %" in cat or "win pct" in cat or "win percentage" in cat: return True
-    return False
-
-def is_stat_lower_better(cat_name):
-    """Dynamically inverts ranking logic for negative stats across any league."""
-    kw = ["gaa", "goals against", "losses"]
-    cat_lower = cat_name.lower()
-    return any(k in cat_lower for k in kw)
-
-def is_pct_stat(cat_name):
-    """Identifies rate/percentage stats that get zeroed out if min starts aren't met."""
-    cat_lower = cat_name.lower()
-    return "%" in cat_lower or "pct" in cat_lower or "percentage" in cat_lower
+# ==============================================================================
+def safe_float(val, default=0.0):
+    """Safely converts ESPN API stat scores (None, '', '--', or 'MM:SS') to float."""
+    if val is None:
+        return default
+    if isinstance(val, (int, float)):
+        return float(val)
+    s = str(val).strip()
+    if not s or s in ("--", "-", "N/A", "null", "None"):
+        return default
+    if ":" in s:
+        parts = s.split(":")
+        try:
+            return float(parts[0]) * 60.0 + float(parts[1])
+        except ValueError:
+            return default
+    try:
+        return float(s)
+    except ValueError:
+        return default
 
 
-def format_atoi(val):
-    if pd.isna(val) or val == 0:
-        return "00:00"
-    total_sec = int(round(val)) if val > 100 else int(round(val * 60))
-    mins = total_sec // 60
-    secs = total_sec % 60
-    return f"{mins}:{secs:02d}"
-
-
-def format_stat_value(cat_title, val):
-    if is_goalie_stat(cat_title):
-        if "gaa" in cat_title.lower():
-            return f"{val:.2f}"
-        elif is_pct_stat(cat_title):
-            return f"{val:.3f}"
-        else:
-            return f"{val:.0f}"
-    elif "Ice" in cat_title or "ATOI" in cat_title or "TOI" in cat_title:
-        return format_atoi(val)
-    else:
-        return f"{val:.0f}"
-
-
-def resolve_team_name(team):
-    if team.get("name") and str(team["name"]).strip():
-        return str(team["name"]).strip()
-    loc = str(team.get("location", "")).strip()
-    nick = str(team.get("nickname", "")).strip()
-    if f"{loc} {nick}".strip():
-        return f"{loc} {nick}".strip()
-    if team.get("abbrev") and str(team["abbrev"]).strip():
-        return str(team["abbrev"]).strip()
-    return f"Team {team.get('id')}"
+def format_stat_value(stat_id, val):
+    v = safe_float(val)
+    if stat_id == "8":  # ATOI in seconds -> MM:SS
+        if v <= 0:
+            return "0:00"
+        mins = int(v // 60)
+        secs = int(round(v % 60))
+        if secs == 60:
+            mins += 1
+            secs = 0
+        return f"{mins}:{secs:02d}"
+    if stat_id in ("11", "12"):  # SV%, W%
+        return f"{v:.3f}"
+    if stat_id == "10":  # GAA
+        return f"{v:.2f}"
+    if abs(v - round(v)) < 1e-6:
+        return f"{int(round(v))}"
+    return f"{v:.1f}"
 
 
 def fetch_espn_data(params, headers=None):
@@ -147,11 +131,9 @@ def fetch_espn_data(params, headers=None):
         req_headers.update(headers)
     query_params = dict(params) if params else {}
     query_params["_cb"] = int(datetime.now().timestamp())
-    response = requests.get(url, params=query_params, headers=req_headers, cookies=cookies)
+    response = requests.get(url, params=query_params, headers=req_headers, cookies=cookies, timeout=30)
     if response.status_code != 200:
-        raise RuntimeError(
-            f"Failed to fetch ESPN data (Status: {response.status_code}). Check cookies."
-        )
+        raise RuntimeError(f"Failed to fetch ESPN data (Status: {response.status_code}). Check cookies/League ID.")
     return response.json()
 
 
@@ -161,13 +143,12 @@ def get_daily_team_activity(
     skater_gp = {t_id: 0 for t_id in team_ids}
     goalie_starts = {t_id: 0 for t_id in team_ids}
     player_weekly_stats = {t_id: {} for t_id in team_ids}
-    # Live boxscore accumulators for the active week
     live_team_totals = {
         t_id: {
             "skater_sums": {s: 0.0 for s in active_skater_stat_ids},
             "skater_toi_sec": 0.0,
             "g_wins": 0.0, "g_losses": 0.0, "g_otl": 0.0,
-            "g_saves": 0.0, "g_sa": 0.0, "g_ga": 0.0, "g_toi_sec": 0.0, "g_so": 0.0
+            "g_saves": 0.0, "g_sa": 0.0, "g_ga": 0.0, "g_toi_sec": 0.0, "g_so": 0.0,
         }
         for t_id in team_ids
     }
@@ -176,7 +157,7 @@ def get_daily_team_activity(
         try:
             box_data = fetch_espn_data({"view": ["mBoxscore"], "scoringPeriodId": sp_id})
             schedule = box_data.get("schedule", [])
-        except:
+        except Exception:
             continue
 
         for matchup in schedule:
@@ -184,988 +165,815 @@ def get_daily_team_activity(
                 continue
 
             for side in ["home", "away"]:
-                if side in matchup:
-                    team_id = matchup[side].get("teamId")
-                    if team_id not in skater_gp:
+                if side not in matchup:
+                    continue
+                team_id = matchup[side].get("teamId")
+                if team_id not in skater_gp:
+                    continue
+
+                roster = (
+                    matchup[side].get("rosterForCurrentScoringPeriod")
+                    or matchup[side].get("rosterForMatchupPeriod")
+                    or {}
+                )
+                entries = roster.get("entries", [])
+
+                for entry in entries:
+                    slot_id = entry.get("lineupSlotId")
+                    is_active_slot = slot_id not in BENCH_IR_SLOTS
+                    player = entry.get("playerPoolEntry", {}).get("player", {})
+
+                    p_id = player.get("id")
+                    if p_id and p_id not in player_pos_cache:
+                        player_pos_cache[p_id] = (player.get("defaultPositionId") == 5)
+
+                    is_goalie = (player.get("defaultPositionId") == 5) or (slot_id == 5)
+                    p_name = player.get("fullName", "Unknown Player")
+
+                    player_stats = player.get("stats", [])
+                    played_today = False
+                    today_s_dict = {}
+
+                    for stat_split in player_stats:
+                        if (
+                            str(stat_split.get("statSourceId")) == "0"
+                            and stat_split.get("scoringPeriodId") == sp_id
+                        ):
+                            s_dict = stat_split.get("stats", {})
+                            if s_dict and len(s_dict) > 0:
+                                played_today = True
+                                today_s_dict = s_dict
+                                break
+
+                    if not played_today:
                         continue
 
-                    roster = (
-                        matchup[side].get("rosterForCurrentScoringPeriod")
-                        or matchup[side].get("rosterForMatchupPeriod")
-                        or {}
-                    )
-                    entries = roster.get("entries", [])
+                    if is_active_slot:
+                        if is_goalie:
+                            gs_stat = today_s_dict.get("0")
+                            if gs_stat is not None:
+                                if safe_float(gs_stat) > 0:
+                                    goalie_starts[team_id] += 1
+                            else:
+                                if safe_float(today_s_dict.get("6", 0.0)) > 0 or safe_float(today_s_dict.get("27", 0.0)) > 0:
+                                    goalie_starts[team_id] += 1
 
-                    for entry in entries:
-                        slot_id = entry.get("lineupSlotId")
-                        is_active_slot = slot_id not in BENCH_IR_SLOTS
-                        player = entry.get("playerPoolEntry", {}).get("player", {})
-
-                        p_id = player.get("id")
-                        if p_id and p_id not in player_pos_cache:
-                            player_pos_cache[p_id] = (player.get("defaultPositionId") == 5)
-
-                        is_goalie = (player.get("defaultPositionId") == 5) or (slot_id == 5)
-                        p_name = player.get("fullName", "Unknown Player")
-
-                        player_stats = player.get("stats", [])
-                        played_today = False
-                        today_s_dict = {}
-
-                        for stat_split in player_stats:
-                            if (
-                                str(stat_split.get("statSourceId")) == "0"
-                                and stat_split.get("scoringPeriodId") == sp_id
-                            ):
-                                s_dict = stat_split.get("stats", {})
-                                if s_dict and len(s_dict) > 0:
-                                    played_today = True
-                                    today_s_dict = s_dict
-                                    break
-
-                        if played_today:
-                            if is_active_slot:
-                                if is_goalie:
-                                    gs_stat = today_s_dict.get("0")
-                                    if gs_stat is not None:
-                                        if float(gs_stat) > 0:
-                                            goalie_starts[team_id] += 1
-                                    else:
-                                        if float(today_s_dict.get("6", 0.0)) > 0 or float(today_s_dict.get("27", 0.0)) > 0:
-                                            goalie_starts[team_id] += 1
-
-                                    if fetch_player_stats:
-                                        lt = live_team_totals[team_id]
-                                        lt["g_wins"] += float(today_s_dict.get("1", 0.0))
-                                        lt["g_losses"] += float(today_s_dict.get("2", 0.0))
-                                        lt["g_otl"] += float(today_s_dict.get("3", 0.0))
-                                        lt["g_ga"] += float(today_s_dict.get("4", today_s_dict.get("9", 0.0)))
-                                        lt["g_sa"] += float(today_s_dict.get("5", 0.0))
-                                        lt["g_saves"] += float(today_s_dict.get("6", 0.0))
-                                        lt["g_so"] += float(today_s_dict.get("7", 0.0))
-                                        lt["g_toi_sec"] += float(today_s_dict.get("27", today_s_dict.get("25", 0.0)))
-                                else:
-                                    skater_gp[team_id] += 1
-                                    if fetch_player_stats:
-                                        lt = live_team_totals[team_id]
-                                        for s_id in active_skater_stat_ids:
-                                            if s_id != "8" and s_id in today_s_dict:
-                                                lt["skater_sums"][s_id] += float(today_s_dict[s_id])
-                                        # Total Skater TOI in seconds (ESPN raw stat ID 27 / 25 / 8)
-                                        if "27" in today_s_dict:
-                                            lt["skater_toi_sec"] += float(today_s_dict["27"])
-                                        elif "8" in today_s_dict:
-                                            lt["skater_toi_sec"] += float(today_s_dict["8"])
-
-                            if fetch_player_stats and not is_goalie:
-                                if p_name not in player_weekly_stats[team_id]:
-                                    player_weekly_stats[team_id][p_name] = {s: 0.0 for s in active_skater_stat_ids}
-                                    player_weekly_stats[team_id][p_name]["GP"] = 0
-
-                                player_weekly_stats[team_id][p_name]["GP"] += 1
+                            if fetch_player_stats:
+                                lt = live_team_totals[team_id]
+                                lt["g_wins"] += safe_float(today_s_dict.get("1", 0.0))
+                                lt["g_losses"] += safe_float(today_s_dict.get("2", 0.0))
+                                lt["g_otl"] += safe_float(today_s_dict.get("3", 0.0))
+                                lt["g_ga"] += safe_float(today_s_dict.get("4", today_s_dict.get("9", 0.0)))
+                                lt["g_sa"] += safe_float(today_s_dict.get("5", 0.0))
+                                lt["g_saves"] += safe_float(today_s_dict.get("6", 0.0))
+                                lt["g_so"] += safe_float(today_s_dict.get("7", 0.0))
+                                lt["g_toi_sec"] += safe_float(today_s_dict.get("27", today_s_dict.get("25", 0.0)))
+                        else:
+                            skater_gp[team_id] += 1
+                            if fetch_player_stats:
+                                lt = live_team_totals[team_id]
                                 for s_id in active_skater_stat_ids:
-                                    if s_id in today_s_dict:
-                                        player_weekly_stats[team_id][p_name][s_id] += float(today_s_dict[s_id])
+                                    if s_id != "8" and s_id in today_s_dict:
+                                        lt["skater_sums"][s_id] += safe_float(today_s_dict[s_id])
+                                if "27" in today_s_dict:
+                                    lt["skater_toi_sec"] += safe_float(today_s_dict["27"])
+                                elif "8" in today_s_dict:
+                                    lt["skater_toi_sec"] += safe_float(today_s_dict["8"])
+
+                    if fetch_player_stats and not is_goalie and is_active_slot:
+                        if p_name not in player_weekly_stats[team_id]:
+                            player_weekly_stats[team_id][p_name] = {s: 0.0 for s in active_skater_stat_ids}
+                            player_weekly_stats[team_id][p_name]["GP"] = 0
+
+                        player_weekly_stats[team_id][p_name]["GP"] += 1
+                        for s_id in active_skater_stat_ids:
+                            if s_id in today_s_dict:
+                                player_weekly_stats[team_id][p_name][s_id] += safe_float(today_s_dict[s_id])
 
     if fetch_player_stats:
         return skater_gp, goalie_starts, player_weekly_stats, live_team_totals
     return skater_gp, goalie_starts
 
 
-def build_standings_df(records_dict, teams_dict):
-    df = pd.DataFrame(
-        [
-            {
-                "Team": teams_dict[t_id],
-                "Wins": rec["W"],
-                "Losses": rec["L"],
-                "Ties": rec["T"],
-                "Win %": (rec["W"] + 0.5 * rec["T"])
-                / (rec["W"] + rec["L"] + rec["T"])
-                if (rec["W"] + rec["L"] + rec["T"]) > 0
-                else 0.0,
-            }
-            for t_id, rec in records_dict.items()
-        ]
-    )
+def get_weekly_transactions(scoring_periods, sp_to_week, team_ids, player_pos_cache):
+    """Fetches waiver/free-agent ADD counts split into skater vs goalie pickups per week."""
+    skater_adds = {}
+    goalie_adds = {}
 
-    df["Rank"] = (
-        df[["Win %", "Wins"]]
-        .apply(tuple, axis=1)
-        .rank(method="min", ascending=False)
-        .astype(int)
-    )
-    df = df.sort_values(by=["Rank", "Team"]).reset_index(drop=True)
-    return df[["Rank", "Team", "Wins", "Losses", "Ties", "Win %"]]
+    for sp_id in scoring_periods:
+        wk = sp_to_week.get(sp_id)
+        if not wk:
+            continue
+        skater_adds.setdefault(wk, {t: 0 for t in team_ids})
+        goalie_adds.setdefault(wk, {t: 0 for t in team_ids})
 
+        tx_filter = {"transactions": {"filterType": {"value": ["FREEAGENT", "WAIVER"]}}}
+        headers = {"x-fantasy-filter": json.dumps(tx_filter)}
+        try:
+            tx_data = fetch_espn_data({"view": ["mTransactions2"], "scoringPeriodId": sp_id}, headers=headers)
+        except Exception:
+            continue
 
-def style_custom_heatmap(df):
-    styles = pd.DataFrame("", index=df.index, columns=df.columns)
-    cmap_normal = matplotlib.colormaps.get_cmap("YlGn")
-    cmap_reversed = matplotlib.colormaps.get_cmap("YlGn_r")
+        for tx in tx_data.get("transactions", []):
+            if tx.get("status") != "EXECUTED":
+                continue
+            t_id = tx.get("teamId")
+            if t_id not in team_ids:
+                continue
+            for item in tx.get("items", []):
+                if item.get("type") == "ADD":
+                    p_id = item.get("playerId")
+                    is_g = player_pos_cache.get(p_id, False)
+                    total_wk_adds = skater_adds[wk][t_id] + goalie_adds[wk][t_id]
+                    if total_wk_adds < WEEKLY_ADD_CAP:
+                        if is_g:
+                            goalie_adds[wk][t_id] += 1
+                        else:
+                            skater_adds[wk][t_id] += 1
 
-    for col in df.columns:
-        s = df[col]
-        is_lower_better = is_stat_lower_better(col)
-        cmap = cmap_reversed if is_lower_better else cmap_normal
-
-        if is_goalie_stat(col) and is_pct_stat(col):
-            valid = s[s != 0.0]
-            mn = valid.min() if len(valid) > 0 else 0.0
-            mx = valid.max() if len(valid) > 0 else 1.0
-        else:
-            mn, mx = s.min(), s.max()
-
-        rng = (mx - mn) if mx != mn else 1.0
-
-        for idx, val in s.items():
-            if is_goalie_stat(col) and is_pct_stat(col) and val == 0.0:
-                styles.loc[idx, col] = (
-                    "background-color: #f1f5f9; color: #64748b; text-align: center; font-weight: 600;"
-                )
-            else:
-                norm_val = (val - mn) / rng if rng != 0 else 0.5
-                norm_val = max(0.0, min(1.0, norm_val))
-                col_val = 0.12 + norm_val * 0.48
-                rgba = cmap(col_val)
-                hex_col = colors.to_hex(rgba)
-                styles.loc[idx, col] = (
-                    f"background-color: {hex_col}; color: #0f172a; text-align: center; font-weight: 600;"
-                )
-
-    return styles
+    return skater_adds, goalie_adds
 
 
-# ==========================================
-# 3. MAIN ANALYSIS ENGINE
-# ==========================================
-def run_league_analysis():
-    general_data = fetch_espn_data({"view": ["mMatchupScore", "mScoreboard", "mSettings", "mTeam"]})
+# ==============================================================================
+# 3. CORE ANALYSIS & HTML REPORT GENERATOR
+# ==============================================================================
+def run_league_analysis(preloaded_general=None, activity_cache=None, tx_cache=None, max_week_cutoff=None, is_backfill=False):
+    general_data = preloaded_general or fetch_espn_data({"view": ["mTeam", "mMatchupScore", "mSettings", "mStandings"]})
 
-    league_name = general_data.get("settings", {}).get("name", "Fantasy Hockey League")
-    teams = {team["id"]: resolve_team_name(team) for team in general_data["teams"]}
+    league_name = general_data.get("settings", {}).get("name", f"League {LEAGUE_ID}")
+    current_matchup_period = general_data.get("status", {}).get("currentMatchupPeriod", 1)
+    current_sp = general_data.get("status", {}).get("latestScoringPeriod", 1)
 
-    active_stat_ids = list(EXACT_STAT_MAP.keys())
-    cat_names = EXACT_STAT_MAP
+    teams = general_data.get("teams", [])
+    team_names = {}
+    actual_standings = {}
+    for t in teams:
+        t_id = t["id"]
+        name = t.get("name") or f"{t.get('location', '')} {t.get('nickname', '')}".strip() or f"Team {t_id}"
+        team_names[t_id] = name
+        rec = t.get("record", {}).get("overall", {})
+        actual_standings[t_id] = {
+            "W": rec.get("wins", 0),
+            "L": rec.get("losses", 0),
+            "T": rec.get("ties", 0),
+        }
+    team_ids = list(team_names.keys())
 
-    active_goalie_stat_ids = [s for s, name in cat_names.items() if is_goalie_stat(name)]
-    active_skater_stat_ids = [s for s in active_stat_ids if s not in active_goalie_stat_ids]
+    # Detect active scoring categories from ESPN mSettings
+    scoring_items = general_data.get("settings", {}).get("scoringSettings", {}).get("scoringItems", [])
+    detected_ids = []
+    reverse_overrides = {}
+    for item in scoring_items:
+        s_id = str(item.get("statId"))
+        if s_id in EXACT_STAT_MAP:
+            detected_ids.append(s_id)
+            if "isReverseItem" in item:
+                reverse_overrides[s_id] = bool(item["isReverseItem"])
 
-    player_pos_cache = {}
+    if detected_ids:
+        active_stat_ids = [s for s in PREFERRED_STAT_ORDER if s in detected_ids]
+        for s in detected_ids:
+            if s not in active_stat_ids:
+                active_stat_ids.append(s)
+    else:
+        # Fallback 11-category default
+        active_stat_ids = ["13", "14", "33", "29", "31", "32", "17", "8", "12", "10", "11"]
+
+    active_skater_stat_ids = [s for s in active_stat_ids if not EXACT_STAT_MAP[s]["is_goalie"]]
+    active_goalie_stat_ids = [s for s in active_stat_ids if EXACT_STAT_MAP[s]["is_goalie"]]
+
+    # Map Scoring Periods to Matchup Weeks from ESPN settings (with standard fallback)
+    matchup_periods_map = general_data.get("settings", {}).get("scheduleSettings", {}).get("matchupPeriods", {})
+    week_to_sps = {}
+    sp_to_week = {}
+    if matchup_periods_map:
+        for wk_str, sp_list in matchup_periods_map.items():
+            try:
+                wk_int = int(wk_str)
+                week_to_sps[wk_int] = [int(x) for x in sp_list]
+                for sp in week_to_sps[wk_int]:
+                    sp_to_week[sp] = wk_int
+            except ValueError:
+                continue
+    if not week_to_sps:
+        for w in range(1, 30):
+            sps = list(range(1, 7)) if w == 1 else list(range(7 + (w - 2) * 7, 7 + (w - 1) * 7))
+            week_to_sps[w] = sps
+            for sp in sps:
+                sp_to_week[sp] = w
+
+    # Parse schedule & pre-initialize 0.0 per team so new weeks roll over cleanly on Day 2
     schedule = general_data.get("schedule", [])
+    weekly_stats = {}
+    h2h_matchups_by_week = {}
+
     for matchup in schedule:
+        period = matchup.get("matchupPeriodId")
+        if period is None or period in EXCLUDE_WEEKS:
+            continue
+        if max_week_cutoff is not None:
+            if period > max_week_cutoff:
+                continue
+        else:
+            if INCLUDE_IN_PROGRESS_WEEK and period > current_matchup_period:
+                continue
+            if not INCLUDE_IN_PROGRESS_WEEK and period >= current_matchup_period:
+                continue
+
+        weekly_stats.setdefault(period, {})
+        h2h_matchups_by_week.setdefault(period, [])
+
+        if "home" in matchup and "away" in matchup:
+            h2h_matchups_by_week[period].append((matchup["home"].get("teamId"), matchup["away"].get("teamId")))
+
         for side in ["home", "away"]:
             if side in matchup:
-                for entry in matchup[side].get("rosterForMatchupPeriod", {}).get("entries", []):
-                    p = entry.get("playerPoolEntry", {}).get("player", {})
-                    if p.get("id"):
-                        player_pos_cache[p["id"]] = (p.get("defaultPositionId") == 5)
-    for team in general_data.get("teams", []):
-        for entry in team.get("roster", {}).get("entries", []):
-            p = entry.get("playerPoolEntry", {}).get("player", {})
-            if p.get("id"):
-                player_pos_cache[p["id"]] = (p.get("defaultPositionId") == 5)
+                t_id = matchup[side].get("teamId")
+                if t_id is None:
+                    continue
+                base_scores = {str(s_id): 0.0 for s_id in active_stat_ids}
+                if "cumulativeScore" in matchup[side] and matchup[side]["cumulativeScore"]:
+                    score_by_stat = matchup[side]["cumulativeScore"].get("scoreByStat") or {}
+                    for stat_id, stat_info in score_by_stat.items():
+                        if str(stat_id) in active_stat_ids and isinstance(stat_info, dict):
+                            base_scores[str(stat_id)] = safe_float(stat_info.get("score", 0))
+                weekly_stats[period][t_id] = base_scores
 
-    sp_to_week = {}
-    for w in range(1, 30):
-        if w == 1:
-            sps = list(range(1, 7))
+    # Stage 1: Daily Activity & Live Boxscore Override
+    player_pos_cache = {}
+    weekly_skater_gp = {}
+    weekly_goalie_starts = {}
+    lw_player_stats = {t_id: {} for t_id in team_ids}
+
+    candidate_weeks = sorted([p for p, t_data in weekly_stats.items() if len(t_data) == len(team_ids)])
+    if not candidate_weeks:
+        return current_matchup_period, []
+
+    for wk in candidate_weeks:
+        sps = [sp for sp in week_to_sps.get(wk, []) if sp <= current_sp + 1]
+        cache_key = (wk, True)
+        if activity_cache is not None and cache_key in activity_cache:
+            skaters, goalies, p_stats, live_totals = activity_cache[cache_key]
         else:
-            start_sp = 7 + (w - 2) * 7
-            sps = list(range(start_sp, start_sp + 7))
-        for sp in sps:
-            sp_to_week[sp] = w
+            skaters, goalies, p_stats, live_totals = get_daily_team_activity(
+                wk, sps, team_ids, active_skater_stat_ids, player_pos_cache, fetch_player_stats=True
+            )
+            if activity_cache is not None:
+                activity_cache[cache_key] = (skaters, goalies, p_stats, live_totals)
 
-    current_matchup_period = general_data.get("status", {}).get("currentMatchupPeriod", 1)
+        weekly_skater_gp[wk] = skaters
+        weekly_goalie_starts[wk] = goalies
 
-    weekly_stats = {}
-    for matchup in schedule:
-        period = matchup["matchupPeriodId"]
-        if period in EXCLUDE_WEEKS:
-            continue
-        if INCLUDE_IN_PROGRESS_WEEK and period > current_matchup_period:
-            continue
-        if not INCLUDE_IN_PROGRESS_WEEK and period >= current_matchup_period:
-            continue
-        if period not in weekly_stats:
-            weekly_stats[period] = {}
+        # Merge live boxscore totals whenever fresher/higher than overnight cumulativeScore
+        for t_id, lt in live_totals.items():
+            weekly_stats[wk].setdefault(t_id, {s: 0.0 for s in active_stat_ids})
+            for s_id, live_val in lt["skater_sums"].items():
+                if s_id != "8":
+                    if s_id == "15":  # Plus/Minus can be negative
+                        if skaters.get(t_id, 0) > 0 and weekly_stats[wk][t_id].get(s_id, 0.0) == 0.0:
+                            weekly_stats[wk][t_id][s_id] = live_val
+                        elif abs(live_val) > abs(weekly_stats[wk][t_id].get(s_id, 0.0)):
+                            weekly_stats[wk][t_id][s_id] = live_val
+                    elif live_val > weekly_stats[wk][t_id].get(s_id, 0.0):
+                        weekly_stats[wk][t_id][s_id] = live_val
+            if "8" in active_stat_ids and skaters.get(t_id, 0) > 0 and lt["skater_toi_sec"] > 0:
+                weekly_stats[wk][t_id]["8"] = lt["skater_toi_sec"] / skaters[t_id]
 
-        for side in ["home", "away"]:
-            if side in matchup and "cumulativeScore" in matchup[side]:
-                team_id = matchup[side]["teamId"]
-                score_by_stat = matchup[side]["cumulativeScore"].get("scoreByStat", {})
-                team_scores = {str(stat_id): stat_info.get("score", 0) for stat_id, stat_info in score_by_stat.items() if str(stat_id) in active_stat_ids}
-                if team_scores:
-                    weekly_stats[period][team_id] = team_scores
+            if lt["g_saves"] > 0 or lt["g_sa"] > 0 or lt["g_toi_sec"] > 0:
+                if "1" in active_stat_ids:
+                    weekly_stats[wk][t_id]["1"] = max(lt["g_wins"], weekly_stats[wk][t_id].get("1", 0.0))
+                if "6" in active_stat_ids:
+                    weekly_stats[wk][t_id]["6"] = max(lt["g_saves"], weekly_stats[wk][t_id].get("6", 0.0))
+                if "7" in active_stat_ids:
+                    weekly_stats[wk][t_id]["7"] = max(lt["g_so"], weekly_stats[wk][t_id].get("7", 0.0))
+                if "9" in active_stat_ids:
+                    weekly_stats[wk][t_id]["9"] = max(lt["g_ga"], weekly_stats[wk][t_id].get("9", 0.0))
+                if "11" in active_stat_ids and (lt["g_saves"] + lt["g_ga"]) > 0:
+                    sa = lt["g_sa"] if lt["g_sa"] >= lt["g_saves"] else (lt["g_saves"] + lt["g_ga"])
+                    weekly_stats[wk][t_id]["11"] = lt["g_saves"] / sa
+                if "10" in active_stat_ids and lt["g_toi_sec"] > 0:
+                    weekly_stats[wk][t_id]["10"] = (lt["g_ga"] * 3600.0) / lt["g_toi_sec"]
+                if "12" in active_stat_ids and goalies.get(t_id, 0) > 0:
+                    weekly_stats[wk][t_id]["12"] = lt["g_wins"] / goalies[t_id]
 
-    total_teams = len(teams)
     completed_weeks = [
-        p for p, t_data in weekly_stats.items()
-        if len(t_data) == total_teams
-        and all(len(s) > 0 for s in t_data.values())
-        and any(val > 0 for s in t_data.values() for val in s.values())
+        p for p in candidate_weeks
+        if any(safe_float(val) != 0 for s in weekly_stats[p].values() for val in s.values())
+        or sum(weekly_skater_gp.get(p, {}).values()) > 0
     ]
 
     if not completed_weeks:
-        print(f"⚠️ No completed weeks found to evaluate.")
-        return
+        return current_matchup_period, []
 
     latest_week = max(completed_weeks)
-    latest_scoring_periods = list(range(1, 7)) if latest_week == 1 else list(range(7 + (latest_week - 2) * 7, 7 + (latest_week - 2) * 7 + 7))
+    lw_player_stats = activity_cache[(latest_week, True)][2] if (activity_cache and (latest_week, True) in activity_cache) else lw_player_stats
 
-    # -------------------------------------------------------------
-    # STAGE 1: DAILY ACTIVITY ENGINE
-    # -------------------------------------------------------------
-    weekly_skater_games = {}
-    weekly_goalie_starts = {}
-    lw_player_stats = {}
+    # Transactions for latest week
+    lw_sps = [sp for sp in week_to_sps.get(latest_week, []) if sp <= current_sp + 1]
+    if tx_cache is not None and latest_week in tx_cache:
+        lw_skater_adds, lw_goalie_adds = tx_cache[latest_week]
+    else:
+        s_adds_all, g_adds_all = get_weekly_transactions(lw_sps, sp_to_week, team_ids, player_pos_cache)
+        lw_skater_adds = s_adds_all.get(latest_week, {t: 0 for t in team_ids})
+        lw_goalie_adds = g_adds_all.get(latest_week, {t: 0 for t in team_ids})
+        if tx_cache is not None:
+            tx_cache[latest_week] = (lw_skater_adds, lw_goalie_adds)
 
-    for week in sorted(completed_weeks):
-        w = int(week)
-        sps = list(range(1, 7)) if w == 1 else list(range(7 + (w - 2) * 7, 7 + (w - 2) * 7 + 7))
+    # Stage 2: All-Play Engine, Weekly Trajectory, Sweeps & Podiums
+    all_play_totals = {t_id: {"W": 0, "L": 0, "T": 0} for t_id in team_ids}
+    weekly_ap_pct = {t_id: {} for t_id in team_ids}
+    sweeps = []  # (winner_id, loser_id, week, score_str)
 
-        is_latest = (week == latest_week)
-        result = get_daily_team_activity(
-            week, sps, teams.keys(), active_skater_stat_ids, player_pos_cache, fetch_player_stats=is_latest
-        )
+    num_cats = len(active_stat_ids)
+    sweep_threshold = max(num_cats - 1, 1)
 
-        if is_latest:
-            skaters, goalies, lw_player_stats, live_totals = result
-            for t_id, lt in live_totals.items():
-                if t_id not in weekly_stats[week]:
-                    weekly_stats[week][t_id] = {}
-                # Update counting skater stats whenever live boxscore >= overnight cumulativeScore
-                for s_id, live_val in lt["skater_sums"].items():
-                    if s_id != "8" and live_val > weekly_stats[week][t_id].get(s_id, 0):
-                        weekly_stats[week][t_id][s_id] = live_val
-                # Update Skater ATOI (stat 8) if tracked and games played > 0
-                if "8" in active_stat_ids and skaters.get(t_id, 0) > 0 and lt["skater_toi_sec"] > 0:
-                    weekly_stats[week][t_id]["8"] = lt["skater_toi_sec"] / skaters[t_id]
-                # Update Goalie counting & rate stats live if goalie minutes exist
-                if lt["g_saves"] > 0 or lt["g_sa"] > 0 or lt["g_toi_sec"] > 0:
-                    if "1" in active_stat_ids:
-                        weekly_stats[week][t_id]["1"] = max(lt["g_wins"], weekly_stats[week][t_id].get("1", 0))
-                    if "6" in active_stat_ids:
-                        weekly_stats[week][t_id]["6"] = max(lt["g_saves"], weekly_stats[week][t_id].get("6", 0))
-                    if "7" in active_stat_ids:
-                        weekly_stats[week][t_id]["7"] = max(lt["g_so"], weekly_stats[week][t_id].get("7", 0))
-                    if "11" in active_stat_ids and (lt["g_saves"] + lt["g_ga"]) > 0:
-                        sa = lt["g_sa"] if lt["g_sa"] >= lt["g_saves"] else (lt["g_saves"] + lt["g_ga"])
-                        weekly_stats[week][t_id]["11"] = lt["g_saves"] / sa
-                    if "10" in active_stat_ids and lt["g_toi_sec"] > 0:
-                        weekly_stats[week][t_id]["10"] = (lt["g_ga"] * 3600.0) / lt["g_toi_sec"]
-                    if "12" in active_stat_ids and goalies.get(t_id, 0) > 0:
-                        weekly_stats[week][t_id]["12"] = lt["g_wins"] / goalies[t_id]
-        else:
-            skaters, goalies = result
+    for wk in sorted(completed_weeks):
+        wk_gs = weekly_goalie_starts.get(wk, {})
+        wk_ap = {t_id: {"W": 0, "L": 0, "T": 0} for t_id in team_ids}
 
-        weekly_skater_games[week] = skaters
-        weekly_goalie_starts[week] = goalies
+        for i in range(len(team_ids)):
+            for j in range(i + 1, len(team_ids)):
+                t1, t2 = team_ids[i], team_ids[j]
+                t1_gs, t2_gs = wk_gs.get(t1, 0), wk_gs.get(t2, 0)
 
-    # -------------------------------------------------------------
-    # STAGE 2: TRANSACTION ENGINE
-    # -------------------------------------------------------------
-    all_raw_transactions = {}
-    all_query_sps = list(range(1, max(latest_scoring_periods) + 3))
+                for s_id in active_stat_ids:
+                    meta = EXACT_STAT_MAP[s_id]
+                    lower_better = reverse_overrides.get(s_id, meta["lower_is_better"])
+                    is_g = meta["is_goalie"]
 
-    for sp in all_query_sps:
-        try:
-            res_tx = fetch_espn_data({"view": ["mTransactions2"], "scoringPeriodId": sp})
-            for tx in res_tx.get("transactions", []):
-                if tx.get("id"):
-                    all_raw_transactions[tx["id"]] = tx
-        except:
-            pass
+                    v1 = safe_float(weekly_stats[wk][t1].get(s_id, 0.0))
+                    v2 = safe_float(weekly_stats[wk][t2].get(s_id, 0.0))
 
-    sorted_txs = sorted(list(all_raw_transactions.values()), key=lambda x: x.get("proposedDate", 0))
-    weekly_adds = {w: {t_id: {"S": 0, "G": 0} for t_id in teams.keys()} for w in range(1, 30)}
+                    if is_g:
+                        t1_ok = t1_gs >= MIN_GOALIE_STARTS
+                        t2_ok = t2_gs >= MIN_GOALIE_STARTS
+                        if not t1_ok and not t2_ok:
+                            wk_ap[t1]["T"] += 1
+                            wk_ap[t2]["T"] += 1
+                            continue
+                        elif t1_ok and not t2_ok:
+                            wk_ap[t1]["W"] += 1
+                            wk_ap[t2]["L"] += 1
+                            continue
+                        elif not t1_ok and t2_ok:
+                            wk_ap[t2]["W"] += 1
+                            wk_ap[t1]["L"] += 1
+                            continue
 
-    for tx in sorted_txs:
-        if tx.get("status") == "EXECUTED" and tx.get("type") in ["FREEAGENT", "WAIVER"]:
-            exec_sp = tx.get("executionPeriodId") or tx.get("scoringPeriodId")
-            target_week = sp_to_week.get(exec_sp)
-
-            if target_week and target_week in weekly_adds:
-                for item in tx.get("items", []):
-                    if item.get("type") == "ADD":
-                        t_id = item.get("toTeamId")
-                        p_id = item.get("playerId")
-
-                        current_total = weekly_adds[target_week][t_id]["S"] + weekly_adds[target_week][t_id]["G"]
-                        if current_total < 7:
-                            is_goalie = player_pos_cache.get(p_id, False)
-                            if is_goalie:
-                                weekly_adds[target_week][t_id]["G"] += 1
-                            else:
-                                weekly_adds[target_week][t_id]["S"] += 1
-
-    # MVP RVI Calculation
-    team_mvps = {}
-    for t_id, roster in lw_player_stats.items():
-        team_maxes = {}
-        for s_id in active_skater_stat_ids:
-            max_val = 0.0
-            for p_stats in roster.values():
-                gp = p_stats.get("GP", 0)
-                if gp > 0:
-                    val_per_gp = p_stats.get(s_id, 0.0) / gp
-                    if val_per_gp > max_val:
-                        max_val = val_per_gp
-            team_maxes[s_id] = max_val
-
-        player_rvis = []
-        for p_name, p_stats in roster.items():
-            gp = p_stats.get("GP", 0)
-            if gp == 0:
-                continue
-
-            cat_scores = []
-            for s_id in active_skater_stat_ids:
-                mx = team_maxes[s_id]
-                val_per_gp = p_stats.get(s_id, 0.0) / gp
-                if mx > 0:
-                    cat_scores.append((val_per_gp / mx) * 100)
-                else:
-                    cat_scores.append(0)
-
-            rvi = sum(cat_scores) / len(active_skater_stat_ids) if active_skater_stat_ids else 0
-            if rvi > 0:
-                player_rvis.append({"name": p_name, "rvi": rvi, "gp": gp})
-
-        player_rvis.sort(key=lambda x: x["rvi"], reverse=True)
-        team_mvps[t_id] = player_rvis
-
-    season_podium_records = {cat: [] for cat in TARGET_CATEGORIES}
-    season_cumulative_records = {t_id: {"W": 0, "L": 0, "T": 0} for t_id in teams.keys()}
-    cumulative_snapshots = {}
-    latest_week_records = {t_id: {"W": 0, "L": 0, "T": 0} for t_id in teams.keys()}
-
-    for week in sorted(completed_weeks):
-        week_data = weekly_stats[week]
-        week_gs = weekly_goalie_starts[week]
-        team_ids = list(week_data.keys())
+                    if abs(v1 - v2) < 1e-7:
+                        wk_ap[t1]["T"] += 1
+                        wk_ap[t2]["T"] += 1
+                    elif (v1 < v2) if lower_better else (v1 > v2):
+                        wk_ap[t1]["W"] += 1
+                        wk_ap[t2]["L"] += 1
+                    else:
+                        wk_ap[t2]["W"] += 1
+                        wk_ap[t1]["L"] += 1
 
         for t_id in team_ids:
-            for s_id in active_stat_ids:
-                cat_title = cat_names[s_id]
-                if cat_title not in TARGET_CATEGORIES:
-                    continue
+            w, l, t = wk_ap[t_id]["W"], wk_ap[t_id]["L"], wk_ap[t_id]["T"]
+            all_play_totals[t_id]["W"] += w
+            all_play_totals[t_id]["L"] += l
+            all_play_totals[t_id]["T"] += t
+            tot = w + l + t
+            weekly_ap_pct[t_id][wk] = ((w + 0.5 * t) / tot * 100.0) if tot > 0 else 50.0
 
-                val = week_data[t_id].get(s_id, 0)
-
-                # ONLY ZERO OUT % STATS
-                if week_gs.get(t_id, 0) < MIN_GOALIE_STARTS and is_goalie_stat(cat_title) and is_pct_stat(cat_title):
-                    val = 0.0
-
-                season_podium_records[cat_title].append({
-                    "team": teams[t_id],
-                    "value": val,
-                    "week": week
-                })
-
-        for t1, t2 in combinations(team_ids, 2):
-            t1_cats, t2_cats = 0, 0
-            t1_gs = week_gs.get(t1, 0)
-            t2_gs = week_gs.get(t2, 0)
-
-            for s_id in active_stat_ids:
-                cat_title = cat_names[s_id]
-
-                val1 = week_data[t1].get(s_id, 0)
-                val2 = week_data[t2].get(s_id, 0)
-                is_lower_better = is_stat_lower_better(cat_title)
-
-                if is_goalie_stat(cat_title) and is_pct_stat(cat_title):
-                    if t1_gs < MIN_GOALIE_STARTS: val1 = 0.0
-                    if t2_gs < MIN_GOALIE_STARTS: val2 = 0.0
-
-                if val1 == val2:
-                    continue
-                elif val1 < val2 if is_lower_better else val1 > val2:
-                    t1_cats += 1
-                else:
-                    t2_cats += 1
-
-            if t1_cats > t2_cats:
-                season_cumulative_records[t1]["W"] += 1
-                season_cumulative_records[t2]["L"] += 1
-            elif t2_cats > t1_cats:
-                season_cumulative_records[t2]["W"] += 1
-                season_cumulative_records[t1]["L"] += 1
-            else:
-                season_cumulative_records[t1]["T"] += 1
-                season_cumulative_records[t2]["T"] += 1
-
-            if week == latest_week:
-                if t1_cats > t2_cats:
-                    latest_week_records[t1]["W"] += 1
-                    latest_week_records[t2]["L"] += 1
-                elif t2_cats > t1_cats:
-                    latest_week_records[t2]["W"] += 1
-                    latest_week_records[t1]["L"] += 1
-                else:
-                    latest_week_records[t1]["T"] += 1
-                    latest_week_records[t2]["T"] += 1
-
-        cumulative_snapshots[week] = {
-            t_id: dict(rec) for t_id, rec in season_cumulative_records.items()
-        }
-
-    weekly_df = build_standings_df(latest_week_records, teams)
-    season_df = build_standings_df(cumulative_snapshots[latest_week], teams)
-
-    if len(completed_weeks) > 1:
-        prev_week = sorted(completed_weeks)[-2]
-        prev_season_df = build_standings_df(
-            cumulative_snapshots[prev_week], teams
-        )
-        prev_ranks = dict(zip(prev_season_df["Team"], prev_season_df["Rank"]))
-
-        def apply_rank_trend(row):
-            team = row["Team"]
-            curr_rank = row["Rank"]
-            if team in prev_ranks:
-                p_rank = prev_ranks[team]
-                if curr_rank < p_rank:
-                    return f'{curr_rank} <span style="color: #22c55e; font-weight: bold; font-size: 11px; margin-left: 2px;">▲</span>'
-                elif curr_rank > p_rank:
-                    return f'{curr_rank} <span style="color: #ef4444; font-weight: bold; font-size: 11px; margin-left: 2px;">▼</span>'
-                else:
-                    return f'{curr_rank} <span style="color: #94a3b8; font-weight: bold; font-size: 11px; margin-left: 2px;">━</span>'
-            return str(curr_rank)
-
-        season_df["Rank"] = season_df.apply(apply_rank_trend, axis=1)
-    else:
-        season_df["Rank"] = season_df["Rank"].astype(str)
-
-    weekly_df["Rank"] = weekly_df["Rank"].astype(str)
-
-    lw_stats = weekly_stats[latest_week]
-    lw_gs = weekly_goalie_starts[latest_week]
-    lw_sk = weekly_skater_games[latest_week]
-
-    goals_id = next((k for k, v in EXACT_STAT_MAP.items() if "Goals" in v), None)
-    assists_id = next((k for k, v in EXACT_STAT_MAP.items() if "Assists" in v), None)
-    hits_id = next((k for k, v in EXACT_STAT_MAP.items() if "Hits" in v), None)
-    blocks_id = next((k for k, v in EXACT_STAT_MAP.items() if "Blocks" in v), None)
-
-    def safe_get(t_id, stat_id, default=0.0):
-        return lw_stats[t_id].get(stat_id, default) if stat_id else default
-
-    top_offence_id = max(
-        lw_stats,
-        key=lambda x: (safe_get(x, goals_id) + safe_get(x, assists_id)),
-    )
-    top_offence_team = teams[top_offence_id]
-    top_offence_val = int(round(safe_get(top_offence_id, goals_id) + safe_get(top_offence_id, assists_id)))
-
-    top_banger_id = max(
-        lw_stats,
-        key=lambda x: (safe_get(x, hits_id) + safe_get(x, blocks_id)),
-    )
-    top_banger_team = teams[top_banger_id]
-    top_banger_val = int(round(safe_get(top_banger_id, hits_id) + safe_get(top_banger_id, blocks_id)))
-
-    valid_skater_teams = [t for t in lw_stats if lw_sk.get(t, 0) > 0]
-    if valid_skater_teams:
-        top_efficiency_id = max(
-            valid_skater_teams,
-            key=lambda x: ((safe_get(x, goals_id) + safe_get(x, assists_id)) / lw_sk[x]),
-        )
-        top_efficiency_team = teams[top_efficiency_id]
-        top_efficiency_eff = ((safe_get(top_efficiency_id, goals_id) + safe_get(top_efficiency_id, assists_id)) / lw_sk[top_efficiency_id])
-        top_efficiency_val = f"{top_efficiency_eff:.2f} G+A/GP"
-
-        bottom_efficiency_id = min(
-            valid_skater_teams,
-            key=lambda x: ((safe_get(x, goals_id) + safe_get(x, assists_id)) / lw_sk[x]),
-        )
-        bottom_efficiency_team = teams[bottom_efficiency_id]
-        bottom_efficiency_eff = ((safe_get(bottom_efficiency_id, goals_id) + safe_get(bottom_efficiency_id, assists_id)) / lw_sk[bottom_efficiency_id])
-        bottom_efficiency_val = f"{bottom_efficiency_eff:.2f} G+A/GP"
-    else:
-        top_efficiency_team = "N/A"
-        top_efficiency_val = "N/A"
-        bottom_efficiency_team = "N/A"
-        bottom_efficiency_val = "N/A"
-
-    # Brick Wall Award
-    gpr_stat_ids = [s for s in active_goalie_stat_ids if cat_names[s] in TARGET_CATEGORIES]
-    valid_goalie_teams = [t for t in teams.keys() if lw_gs.get(t, 0) >= MIN_GOALIE_STARTS]
-
-    if valid_goalie_teams and gpr_stat_ids:
-        avg_ranks = pd.Series(0.0, index=valid_goalie_teams)
-        active_goalie_cats = 0
-
-        for g_id in gpr_stat_ids:
-            is_lower_better = is_stat_lower_better(cat_names[g_id])
-            cat_ranks = pd.Series({t: lw_stats[t].get(g_id, 99.99 if is_lower_better else 0.0) for t in valid_goalie_teams}).rank(ascending=is_lower_better)
-            avg_ranks += cat_ranks
-            active_goalie_cats += 1
-
-        if active_goalie_cats > 0:
-            avg_ranks = avg_ranks / active_goalie_cats
-            top_goalie_id = avg_ranks.idxmin()
-            top_goalie_team = teams[top_goalie_id]
-            top_goalie_val = f"{avg_ranks[top_goalie_id]:.1f} GPR"
-        else:
-            top_goalie_team = "N/A"
-            top_goalie_val = "Missing Stat Maps"
-    else:
-        top_goalie_team = "N/A"
-        top_goalie_val = "No qualifying team"
-
-    top_workhorse_id = max(lw_sk, key=lambda x: lw_sk[x])
-    top_workhorse_team = teams[top_workhorse_id]
-    top_workhorse_val = f"{lw_sk[top_workhorse_id]} Active Games"
-
-    def goalie_spam_score(t_id):
-        starts = lw_gs.get(t_id, 0)
-        adds = weekly_adds.get(latest_week, {}).get(t_id, {}).get("G", 0)
-        return starts + adds
-
-    top_goalie_spam_id = max(teams.keys(), key=goalie_spam_score)
-    top_goalie_spam_team = teams[top_goalie_spam_id]
-    top_goalie_spam_val = f"{goalie_spam_score(top_goalie_spam_id)} GS+Adds"
-
-    # -------------------------------------------------------------
-    # GENERATE LEAGUE AVERAGES LINE GRAPH
-    # -------------------------------------------------------------
-    league_averages = []
-    for week in sorted(completed_weeks):
-        week_avg = {"Week": int(week)}
-        for s_id in active_stat_ids:
-            cat_name = cat_names[s_id]
-
-            # Exclude Save % from main plot to feature in HTML bubble
-            if "save %" in cat_name.lower() or "sv%" in cat_name.lower() or "save pct" in cat_name.lower():
+        # Check official H2H sweeps on finished weeks
+        for h_id, a_id in h2h_matchups_by_week.get(wk, []):
+            if h_id not in team_ids or a_id not in team_ids:
                 continue
-
-            vals = []
-            for t_id in teams.keys():
-                val = weekly_stats[week][t_id].get(s_id, 0)
-                if is_goalie_stat(cat_name) and is_pct_stat(cat_name):
-                    if weekly_goalie_starts[week].get(t_id, 0) >= MIN_GOALIE_STARTS:
-                        vals.append(val)
+            hw, aw, ties = 0, 0, 0
+            h_gs, a_gs = wk_gs.get(h_id, 0), wk_gs.get(a_id, 0)
+            for s_id in active_stat_ids:
+                meta = EXACT_STAT_MAP[s_id]
+                lower_better = reverse_overrides.get(s_id, meta["lower_is_better"])
+                v_h = safe_float(weekly_stats[wk][h_id].get(s_id, 0.0))
+                v_a = safe_float(weekly_stats[wk][a_id].get(s_id, 0.0))
+                if meta["is_goalie"]:
+                    hok, aok = h_gs >= MIN_GOALIE_STARTS, a_gs >= MIN_GOALIE_STARTS
+                    if not hok and not aok:
+                        ties += 1
+                        continue
+                    elif hok and not aok:
+                        hw += 1
+                        continue
+                    elif aok and not hok:
+                        aw += 1
+                        continue
+                if abs(v_h - v_a) < 1e-7:
+                    ties += 1
+                elif (v_h < v_a) if lower_better else (v_h > v_a):
+                    hw += 1
                 else:
-                    vals.append(val)
+                    aw += 1
+            if hw == num_cats and aw == 0:
+                sweeps.append((h_id, a_id, wk, f"{hw}-{aw}-{ties}"))
+            elif aw == num_cats and hw == 0:
+                sweeps.append((a_id, h_id, wk, f"{aw}-{hw}-{ties}"))
 
-            week_avg[cat_name] = sum(vals) / len(vals) if vals else 0
-        league_averages.append(week_avg)
+    # Stage 3: Standings & Luck Table
+    standings_rows = []
+    for t_id in team_ids:
+        ap = all_play_totals[t_id]
+        ap_tot = ap["W"] + ap["L"] + ap["T"]
+        ap_pct = ((ap["W"] + 0.5 * ap["T"]) / ap_tot * 100.0) if ap_tot > 0 else 0.0
 
-    df_avg = pd.DataFrame(league_averages).set_index("Week")
+        act = actual_standings[t_id]
+        act_tot = act["W"] + act["L"] + act["T"]
+        act_pct = ((act["W"] + 0.5 * act["T"]) / act_tot * 100.0) if act_tot > 0 else 0.0
 
-    fig, ax1 = plt.subplots(figsize=(11, 5), facecolor='#ffffff')
+        lw_pct = weekly_ap_pct[t_id].get(latest_week, 0.0)
+        luck_diff = act_pct - ap_pct
 
-    high_cols = [c for c in df_avg.columns if df_avg[c].max() > 50]
-    low_cols = [c for c in df_avg.columns if df_avg[c].max() <= 50]
+        standings_rows.append({
+            "t_id": t_id,
+            "Team": team_names[t_id],
+            "All-Play Record": f"{ap['W']}-{ap['L']}-{ap['T']}",
+            "All-Play %": ap_pct,
+            "ESPN Record": f"{act['W']}-{act['L']}-{act['T']}",
+            "ESPN %": act_pct,
+            "Luck Index": luck_diff,
+            f"W{latest_week} AP%": lw_pct,
+        })
 
-    ax2 = ax1.twinx() if high_cols and low_cols else None
+    standings_rows.sort(key=lambda r: r["All-Play %"], reverse=True)
+    for idx, r in enumerate(standings_rows, 1):
+        r["AP Rank"] = idx
 
-    cmap = plt.get_cmap('tab20')
-    colors_list = [cmap(i) for i in range(20)]
+    espn_sorted = sorted(standings_rows, key=lambda r: r["ESPN %"], reverse=True)
+    espn_rank_map = {r["t_id"]: idx for idx, r in enumerate(espn_sorted, 1)}
 
-    lines = []
-    labels = []
-    col_idx = 0
-
-    for col in df_avg.columns:
-        c = colors_list[col_idx % 20]
-        if col in high_cols:
-            plot_ax = ax2 if ax2 else ax1
-            l, = plot_ax.plot(df_avg.index, df_avg[col], marker='s', linestyle='--', color=c, linewidth=2, markersize=5)
-        else:
-            l, = ax1.plot(df_avg.index, df_avg[col], marker='s', linestyle='-', color=c, linewidth=2, markersize=5)
-
-        lines.append(l)
-        labels.append(col)
-
-        # Add dynamic data annotations specifically for Goalie Wins
-        if "win" in col.lower() and is_goalie_stat(col) and not is_pct_stat(col):
-            for x, y in zip(df_avg.index, df_avg[col]):
-                if pd.notna(y):
-                    ax1.annotate(f"{y:.1f}", xy=(x, y), xytext=(0, 6),
-                                 textcoords='offset points', ha='center', va='bottom',
-                                 fontsize=8, fontweight='bold', color=c)
-        col_idx += 1
-
-    ax1.set_xlabel('Matchup Week', fontweight='bold', color='#0f172a')
-    ax1.set_ylabel('Standard Categories', fontweight='bold', color='#0f172a')
-    if ax2:
-        ax2.set_ylabel('High-Volume Categories (>50)', fontweight='bold', color='#0f172a')
-
-    ax1.set_xticks(df_avg.index)
-    ax1.grid(True, linestyle=':', alpha=0.6)
-    ax1.spines['top'].set_visible(False)
-    if ax2:
-        ax2.spines['top'].set_visible(False)
-
-    ax1.legend(lines, labels, loc='lower left', bbox_to_anchor=(1.12, 0.0), borderaxespad=0., fontsize=9, frameon=False)
-
-    plt.tight_layout()
-    buf = io.BytesIO()
-    fig.savefig(buf, format='webp', bbox_inches='tight', dpi=100)
-    buf.seek(0)
-    chart_base64 = base64.b64encode(buf.read()).decode('utf-8')
-    plt.close(fig)
-
-    # Calculate Goalie Voodoo Bubble
-    all_sv_pcts = []
-    sv_pct_id = next((k for k, v in EXACT_STAT_MAP.items() if "save %" in v.lower() or "sv%" in v.lower() or "save pct" in v.lower()), None)
-    if sv_pct_id:
-        for w in completed_weeks:
-            for t in teams.keys():
-                if weekly_goalie_starts[w].get(t, 0) >= MIN_GOALIE_STARTS:
-                    v = weekly_stats[w][t].get(sv_pct_id, 0)
-                    if v > 0:
-                        all_sv_pcts.append(v)
-    voodoo_val = sum(all_sv_pcts)/len(all_sv_pcts) if all_sv_pcts else 0.0
-
-    chart_html = f'''
-    <div style="display: inline-block; position: relative; width: 100%; text-align: left;">
-        <img src="data:image/webp;base64,{chart_base64}" decoding="async" style="max-width: 100%; height: auto; border-radius: 8px;">
-        <div style="position: absolute; top: 15px; right: 15px; background: #8b5cf6; color: #ffffff; padding: 8px 12px; border-radius: 8px; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.15);">
-            <span style="font-weight: 700; font-size: 11px;">🧙‍♂️ Average Goalie Voodoo</span><br>
-            <span style="font-weight: 500; font-size: 9px;">(Save %)</span><br>
-            <span style="font-weight: 700; font-size: 13px;">{voodoo_val:.3f}</span>
-        </div>
-    </div>
-    '''
-
-    # -------------------------------------------------------------
-    # BUILD COLUMN 3 CONTENT (Podiums -> Medal Bubble -> Family Tree)
-    # -------------------------------------------------------------
-    medal_tally = {t_id: {"gold": 0, "silver": 0, "bronze": 0, "total": 0, "team": teams[t_id]} for t_id in teams.keys()}
-    podium_inner_html = ""
-
-    for cat in TARGET_CATEGORIES:
-        is_lower_better = is_stat_lower_better(cat)
-
-        sorted_records = sorted(
-            season_podium_records[cat],
-            key=lambda x: x["value"],
-            reverse=not is_lower_better
-        )
-
-        valid_records = [r for r in sorted_records if (not is_lower_better and r["value"] > 0) or (is_lower_better and r["value"] < 90)]
-
-        medaled_records = []
-        current_rank = 1
-        for i, rec in enumerate(valid_records):
-            if i == 0:
-                rec['rank'] = 1
-            else:
-                if rec['value'] == valid_records[i-1]['value']:
-                    rec['rank'] = valid_records[i-1]['rank']
-                else:
-                    rec['rank'] = i + 1
-
-            if rec['rank'] <= 3:
-                medaled_records.append(rec)
-            else:
-                break
-
-        if medaled_records:
-            podium_inner_html += f"""
-            <div style="padding-bottom: 6px; border-bottom: 1px solid #e2e8f0; margin-bottom: 8px;">
-                <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; color: #475569; display: block; margin-bottom: 4px;">🏆 {cat}</span>
-                <div style="font-size: 11px; color: #0f172a; display: flex; flex-direction: column; gap: 3px;">
-            """
-            for rec in medaled_records:
-                rank = rec['rank']
-                medal = ["🥇", "🥈", "🥉"][rank - 1]
-
-                t_id = [k for k, v in teams.items() if v == rec["team"]][0]
-                if rank == 1:
-                    medal_tally[t_id]["gold"] += 1
-                elif rank == 2:
-                    medal_tally[t_id]["silver"] += 1
-                elif rank == 3:
-                    medal_tally[t_id]["bronze"] += 1
-                medal_tally[t_id]["total"] += 1
-
-                val_str = format_stat_value(cat, rec["value"])
-                podium_inner_html += f"""
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <span style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70%;">{medal} {rec['team']} <span style="color:#94a3b8; font-size:10px; font-weight:400; margin-left: 2px;">(Wk {rec['week']})</span></span>
-                        <span style="font-weight: 700; background: #e2e8f0; padding: 1px 6px; border-radius: 4px;">{val_str}</span>
-                    </div>
-                """
-            podium_inner_html += "</div></div>"
-
-    sorted_medals = sorted(
-        medal_tally.values(),
-        key=lambda x: (x["total"], x["gold"], x["silver"], x["bronze"]),
-        reverse=True
-    )
-
-    valid_medals = [m for m in sorted_medals if m["total"] > 0]
-    top_medaled_teams = []
-
-    for i, m in enumerate(valid_medals):
-        score = (m["total"], m["gold"], m["silver"], m["bronze"])
-        if i == 0:
-            m['rank'] = 1
-        else:
-            prev_score = (valid_medals[i-1]["total"], valid_medals[i-1]["gold"], valid_medals[i-1]["silver"], valid_medals[i-1]["bronze"])
-            if score == prev_score:
-                m['rank'] = valid_medals[i-1]['rank']
-            else:
-                m['rank'] = i + 1
-
-        if m['rank'] <= 3:
-            top_medaled_teams.append(m)
-        else:
-            break
-
-    medal_bubble_html = ""
-    if top_medaled_teams:
-        medal_bubble_html = f"""
-        <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); margin-top: 0; flex-shrink: 0;">
-            <span style="font-size: 10px; text-transform: uppercase; font-weight: 800; color: #0f172a; display: block; margin-bottom: 6px; text-align: center;">👑 Overall Podium Leaders</span>
-            <div style="display: flex; justify-content: space-around; font-size: 10px; color: #475569; flex-wrap: wrap; gap: 4px;">
+    standings_table_html = """
+    <table style="width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: center;">
+        <thead>
+            <tr style="background: #0f172a; color: #f8fafc; font-size: 11px; text-transform: uppercase;">
+                <th style="padding: 8px 6px; text-align: center;">AP Rk</th>
+                <th style="padding: 8px 10px; text-align: left;">Team</th>
+                <th style="padding: 8px 6px;">All-Play</th>
+                <th style="padding: 8px 6px;">AP Win%</th>
+                <th style="padding: 8px 6px;">ESPN Rk</th>
+                <th style="padding: 8px 6px;">ESPN H2H</th>
+                <th style="padding: 8px 6px;">ESPN %</th>
+                <th style="padding: 8px 6px;">Schedule Luck</th>
+                <th style="padding: 8px 6px;">W""" + str(latest_week) + """ AP%</th>
+            </tr>
+        </thead>
+        <tbody>
+    """
+    for idx, r in enumerate(standings_rows):
+        bg = "#ffffff" if idx % 2 == 0 else "#f8fafc"
+        luck = r["Luck Index"]
+        luck_color = "#16a34a" if luck > 2.5 else ("#dc2626" if luck < -2.5 else "#475569")
+        luck_label = f"{luck:+.1f}%"
+        espn_rk = espn_rank_map[r["t_id"]]
+        standings_table_html += f"""
+            <tr style="background: {bg}; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#{r['AP Rank']}</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">{r['Team']}</td>
+                <td style="padding: 7px 6px; color: #334155;">{r['All-Play Record']}</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">{r['All-Play %']:.1f}%</td>
+                <td style="padding: 7px 6px; color: #64748b;">#{espn_rk}</td>
+                <td style="padding: 7px 6px; color: #334155;">{r['ESPN Record']}</td>
+                <td style="padding: 7px 6px; color: #334155;">{r['ESPN %']:.1f}%</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: {luck_color};">{luck_label}</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">{r[f'W{latest_week} AP%']:.1f}%</td>
+            </tr>
         """
-        for m in top_medaled_teams:
-            rank_medal = ["🥇", "🥈", "🥉"][m['rank'] - 1]
-            medal_bubble_html += f"""
-                <div style="text-align: center; padding: 2px;">
-                    <span style="font-weight: 700; color: #0f172a; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 80px;">{rank_medal} {m['team']}</span>
-                    <span><b style="color: #3b82f6;">{m['total']}</b> ({m['gold']}G {m['silver']}S {m['bronze']}B)</span>
+    standings_table_html += "</tbody></table>"
+
+    # Stage 4: Latest Week Category Heatmap (Pandas Styler / Clean Color Scale)
+    lw_gs = weekly_goalie_starts.get(latest_week, {})
+    heatmap_rows = []
+    for r in standings_rows:
+        t_id = r["t_id"]
+        row_dict = {"Team": r["Team"], "_t_id": t_id}
+        for s_id in active_stat_ids:
+            abbr = EXACT_STAT_MAP[s_id]["abbr"]
+            val = safe_float(weekly_stats[latest_week][t_id].get(s_id, 0.0))
+            if EXACT_STAT_MAP[s_id]["is_goalie"] and lw_gs.get(t_id, 0) < MIN_GOALIE_STARTS:
+                row_dict[abbr] = None
+            else:
+                row_dict[abbr] = val
+        heatmap_rows.append(row_dict)
+
+    df_hm = pd.DataFrame(heatmap_rows)
+    stat_cols = [EXACT_STAT_MAP[s]["abbr"] for s in active_stat_ids]
+
+    # Build crisp HTML heatmap table with green-to-red percentile shading
+    hm_html = f"""
+    <table style="width: 100%; border-collapse: collapse; font-size: 12px; text-align: center;">
+        <thead>
+            <tr style="background: #1e293b; color: #f8fafc; font-size: 11px;">
+                <th style="padding: 7px 10px; text-align: left;">Team (Ordered by Season AP)</th>
+    """
+    for s_id in active_stat_ids:
+        hm_html += f'<th style="padding: 7px 5px;">{EXACT_STAT_MAP[s_id]["abbr"]}</th>'
+    hm_html += "</tr></thead><tbody>"
+
+    # Precompute min/max per category for cell color interpolation
+    col_bounds = {}
+    for s_id in active_stat_ids:
+        abbr = EXACT_STAT_MAP[s_id]["abbr"]
+        valid_vals = [v for v in df_hm[abbr].tolist() if v is not None and pd.notna(v)]
+        if valid_vals:
+            col_bounds[s_id] = (min(valid_vals), max(valid_vals))
+        else:
+            col_bounds[s_id] = (0.0, 1.0)
+
+    for _, row in df_hm.iterrows():
+        t_id = row["_t_id"]
+        hm_html += f'<tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">{row["Team"]}</td>'
+        for s_id in active_stat_ids:
+            meta = EXACT_STAT_MAP[s_id]
+            abbr = meta["abbr"]
+            lower_better = reverse_overrides.get(s_id, meta["lower_is_better"])
+            raw_v = row[abbr]
+            if raw_v is None or pd.isna(raw_v):
+                hm_html += '<td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td>'
+            else:
+                lo, hi = col_bounds[s_id]
+                if hi > lo:
+                    norm = (hi - raw_v) / (hi - lo) if lower_better else (raw_v - lo) / (hi - lo)
+                else:
+                    norm = 0.5
+                # Soft red -> white -> soft green
+                if norm >= 0.5:
+                    alpha = (norm - 0.5) * 2.0
+                    r_c = int(255 - alpha * (255 - 187))
+                    g_c = int(255 - alpha * (255 - 247))
+                    b_c = int(255 - alpha * (255 - 208))
+                else:
+                    alpha = (0.5 - norm) * 2.0
+                    r_c = int(255 - alpha * (255 - 254))
+                    g_c = int(255 - alpha * (255 - 202))
+                    b_c = int(255 - alpha * (255 - 202))
+                disp = format_stat_value(s_id, raw_v)
+                hm_html += f'<td style="padding: 6px 5px; background: rgb({r_c},{g_c},{b_c}); color: #0f172a; font-weight: 600;">{disp}</td>'
+        hm_html += "</tr>"
+    hm_html += "</tbody></table>"
+
+    # Stage 5: Trajectory Matplotlib Chart (Saved as low-memory WebP)
+    fig, ax = plt.subplots(figsize=(11.2, 3.6))
+    weeks_sorted = sorted(completed_weeks)
+    cmap = plt.get_cmap("tab20")
+    for idx, r in enumerate(standings_rows):
+        t_id = r["t_id"]
+        y_vals = [weekly_ap_pct[t_id].get(w, 50.0) for w in weeks_sorted]
+        ax.plot(weeks_sorted, y_vals, marker="o", markersize=4, linewidth=1.8, label=r["Team"], color=cmap(idx % 20))
+
+    ax.axhline(50, color="#94a3b8", linestyle="--", linewidth=1, alpha=0.7)
+    ax.set_title("Weekly All-Play Win % Trajectory", fontsize=12, fontweight="bold", color="#0f172a", pad=10)
+    ax.set_xlabel("Matchup Week", fontsize=10, color="#334155")
+    ax.set_ylabel("All-Play Win %", fontsize=10, color="#334155")
+    ax.set_xticks(weeks_sorted)
+    ax.set_ylim(0, 102)
+    ax.grid(True, linestyle=":", alpha=0.5)
+    ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=8.5, frameon=False)
+    plt.tight_layout()
+
+    buf = io.BytesIO()
+    fig.savefig(buf, format="webp", bbox_inches="tight", dpi=100)
+    plt.close(fig)
+    buf.seek(0)
+    chart_base64 = base64.b64encode(buf.read()).decode("utf-8")
+    chart_html = f'<img src="data:image/webp;base64,{chart_base64}" decoding="async" style="max-width: 100%; height: auto; border-radius: 8px; display: block; margin: 0 auto;">'
+
+    # Stage 6: 3-Column Bottom Dashboard (Activity Audit | Week Honors | Season Highs & Family Tree)
+    lw_sk = weekly_skater_gp.get(latest_week, {})
+
+    # Column 1: Activity Audit
+    audit_rows_html = ""
+    audit_sorted = sorted(team_ids, key=lambda t: lw_sk.get(t, 0), reverse=True)
+    for idx, t_id in enumerate(audit_sorted):
+        bg = "#ffffff" if idx % 2 == 0 else "#f8fafc"
+        sk_gp = lw_sk.get(t_id, 0)
+        gs_cnt = lw_gs.get(t_id, 0)
+        s_add = lw_skater_adds.get(t_id, 0)
+        g_add = lw_goalie_adds.get(t_id, 0)
+        gs_warn = " ⚠️" if gs_cnt < MIN_GOALIE_STARTS else ""
+        audit_rows_html += f"""
+            <tr style="background: {bg}; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">{team_names[t_id]}</td>
+                <td style="padding: 6px 6px; text-align: center;"><b>{sk_gp}</b> <span style="color: #64748b; font-size: 11px;">(+{s_add} Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>{gs_cnt}</b> <span style="color: #64748b; font-size: 11px;">(+{g_add} Adds)</span>{gs_warn}</td>
+            </tr>
+        """
+
+    col_1_html = f"""
+        <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+            <h3 style="margin: 0 0 10px 0; font-size: 14px; color: #0f172a; border-bottom: 2px solid #0f172a; padding-bottom: 6px;">📈 Activity Audit</h3>
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                <thead>
+                    <tr style="background: #0f172a; color: #ffffff; font-size: 11px;">
+                        <th style="padding: 6px 8px; text-align: left;">Team</th>
+                        <th style="padding: 6px 6px;">W{latest_week} Skater Games</th>
+                        <th style="padding: 6px 6px;">W{latest_week} Goalie Starts</th>
+                    </tr>
+                </thead>
+                <tbody>{audit_rows_html}</tbody>
+            </table>
+            <p style="font-size: 10.5px; color: #64748b; margin: 8px 0 0 0;">Active lineup counts for Week {latest_week}. Pickups listed in brackets (capped at {WEEKLY_ADD_CAP}/week). ⚠️ indicates &lt;{MIN_GOALIE_STARTS} goalie starts.</p>
+        </div>
+    """
+
+    # Column 2: Weekly Honors
+    def get_ga_total(t):
+        return safe_float(weekly_stats[latest_week][t].get("13", 0)) + safe_float(weekly_stats[latest_week][t].get("14", 0))
+
+    def get_hb_total(t):
+        return safe_float(weekly_stats[latest_week][t].get("31", 0)) + safe_float(weekly_stats[latest_week][t].get("32", 0))
+
+    off_winner = max(team_ids, key=get_ga_total)
+    bang_winner = max(team_ids, key=get_hb_total)
+
+    active_sk_teams = [t for t in team_ids if lw_sk.get(t, 0) > 0] or team_ids
+    eff_winner = max(active_sk_teams, key=lambda t: get_ga_total(t) / max(lw_sk.get(t, 1), 1))
+    ineff_winner = min(active_sk_teams, key=lambda t: get_ga_total(t) / max(lw_sk.get(t, 1), 1))
+    workhorse_winner = max(team_ids, key=lambda t: lw_sk.get(t, 0))
+    g_spam_winner = max(team_ids, key=lambda t: lw_gs.get(t, 0) + lw_goalie_adds.get(t, 0))
+
+    valid_goalie_teams = [t for t in team_ids if lw_gs.get(t, 0) >= MIN_GOALIE_STARTS]
+    if valid_goalie_teams and "11" in active_stat_ids:
+        brick_winner = max(valid_goalie_teams, key=lambda t: safe_float(weekly_stats[latest_week][t].get("11", 0)))
+        brick_val = f"{safe_float(weekly_stats[latest_week][brick_winner].get('11', 0)):.3f} SV%"
+        brick_name = team_names[brick_winner]
+    else:
+        brick_name = "No Qualifier (<3 GS)"
+        brick_val = "--"
+
+    def award_card(icon, title, winner_name, badge_text, bg_col, text_col, badge_bg):
+        return f"""
+        <div style="display: flex; justify-content: space-between; align-items: center; background: {bg_col}; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;">
+            <div>
+                <div style="font-size: 10.5px; font-weight: 800; color: {text_col}; text-transform: uppercase;">{icon} {title}</div>
+                <div style="font-size: 12.5px; font-weight: 700; color: #0f172a; margin-top: 2px;">{winner_name}</div>
+            </div>
+            <div style="background: {badge_bg}; color: {text_col}; font-weight: 700; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; text-align: right;">{badge_text}</div>
+        </div>
+        """
+
+    col_2_html = f"""
+        <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+            <h3 style="margin: 0 0 10px 0; font-size: 14px; color: #0f172a; border-bottom: 2px solid #eab308; padding-bottom: 6px;">⭐ Week {latest_week} Honors</h3>
+            {award_card("🔥", "Offensive Powerhouse", team_names[off_winner], f"{int(get_ga_total(off_winner))} G+A", "#fff7ed", "#c2410c", "#ffedd5")}
+            {award_card("💥", "Bangers Beast", team_names[bang_winner], f"{int(get_hb_total(bang_winner))} H+B", "#fef2f2", "#b91c1c", "#fee2e2")}
+            {award_card("🎯", "Efficiency Expert", team_names[eff_winner], f"{get_ga_total(eff_winner)/max(lw_sk.get(eff_winner,1),1):.2f} G+A/GP", "#ecfeff", "#0e7490", "#cffafe")}
+            {award_card("💩", "Inefficiency Award", team_names[ineff_winner], f"{get_ga_total(ineff_winner)/max(lw_sk.get(ineff_winner,1),1):.2f} G+A/GP", "#f8fafc", "#64748b", "#e2e8f0")}
+            {award_card("🧱", "Brick Wall Award", brick_name, brick_val, "#eff6ff", "#1d4ed8", "#dbeafe")}
+            {award_card("⚡", "Workhorse Award", team_names[workhorse_winner], f"{lw_sk.get(workhorse_winner, 0)} Active GP", "#f0fdf4", "#15803d", "#dcfce7")}
+            {award_card("🤡", "Goalie Spam Award", team_names[g_spam_winner], f"{lw_gs.get(g_spam_winner, 0) + lw_goalie_adds.get(g_spam_winner, 0)} GS+Adds", "#faf5ff", "#7e22ce", "#f3e8ff")}
+        </div>
+    """
+
+    # Column 3: Season Highs Podium, Overall Medal Leaders & Sweep Family Tree
+    medal_tally = {t_id: {"G": 0, "S": 0, "B": 0} for t_id in team_ids}
+    podium_inner_html = ""
+    medals_icons = [("🥇", "G"), ("🥈", "S"), ("🥉", "B")]
+
+    for s_id in active_stat_ids:
+        meta = EXACT_STAT_MAP[s_id]
+        lower_better = reverse_overrides.get(s_id, meta["lower_is_better"])
+        entries = []
+        for wk in completed_weeks:
+            for t_id in team_ids:
+                if meta["is_goalie"] and weekly_goalie_starts.get(wk, {}).get(t_id, 0) < MIN_GOALIE_STARTS:
+                    continue
+                val = safe_float(weekly_stats[wk][t_id].get(s_id, 0.0))
+                entries.append((val, t_id, wk))
+        if not entries:
+            continue
+        entries.sort(key=lambda x: x[0], reverse=not lower_better)
+        top3 = entries[:3]
+        podium_inner_html += f'<div style="margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9;"><div style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; margin-bottom: 4px;">🏆 {meta["name"]}</div>'
+        for idx_m, (val, t_id, wk) in enumerate(top3):
+            icon, m_key = medals_icons[idx_m]
+            medal_tally[t_id][m_key] += 1
+            podium_inner_html += f"""
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">{icon} {team_names[t_id]} <span style="color: #94a3b8; font-weight: 400;">(W{wk})</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">{format_stat_value(s_id, val)}</span>
                 </div>
             """
-        medal_bubble_html += "</div></div>"
+        podium_inner_html += "</div>"
 
-    sweeps = []
-    for matchup in schedule:
-        period = matchup.get("matchupPeriodId")
-        if period > latest_week or period in EXCLUDE_WEEKS:
-            continue
+    podium_leaders = sorted(
+        team_ids,
+        key=lambda t: (medal_tally[t]["G"] + medal_tally[t]["S"] + medal_tally[t]["B"], medal_tally[t]["G"], medal_tally[t]["S"]),
+        reverse=True,
+    )[:3]
 
-        home = matchup.get("home", {})
-        away = matchup.get("away", {})
-
-        if "cumulativeScore" in home and "cumulativeScore" in away:
-            home_w = home["cumulativeScore"].get("wins", 0)
-            home_l = home["cumulativeScore"].get("losses", 0)
-            home_t = home["cumulativeScore"].get("ties", 0)
-
-            away_w = away["cumulativeScore"].get("wins", 0)
-            away_l = away["cumulativeScore"].get("losses", 0)
-            away_t = away["cumulativeScore"].get("ties", 0)
-
-            if home_l == 0 and home_t == 0 and home_w >= 10:
-                sweeps.append((home.get("teamId"), away.get("teamId"), period))
-            elif away_l == 0 and away_t == 0 and away_w >= 10:
-                sweeps.append((away.get("teamId"), home.get("teamId"), period))
-
-    daddies = {}
-    all_sons = set()
-    for dad, son, wk in sweeps:
-        if dad not in daddies:
-            daddies[dad] = []
-        daddies[dad].append({"son": son, "week": wk})
-        all_sons.add(son)
-
-    def render_css_tree(daddy_id, depth=0, seen=None):
-        if seen is None: seen = set()
-        if daddy_id in seen: return ""
-        seen.add(daddy_id)
-
-        team_name = teams.get(daddy_id, f"Team {daddy_id}")
-        node_class = "tree-node tree-root" if depth == 0 else "tree-node"
-        icon = "👑" if depth == 0 else "🍼"
-
-        html = f"<li><div class='{node_class}'>{icon} {team_name}</div>"
-
-        sons = daddies.get(daddy_id, [])
-        if sons:
-            html += "<ul>"
-            for s in sons:
-                html += render_css_tree(s["son"], depth + 1, seen)
-            html += "</ul>"
-        html += "</li>"
-        return html
-
-    tree_inner_html = ""
-    if not sweeps:
-        tree_inner_html = """
-        <div style="display: flex; align-items: center; justify-content: center; height: 100%; color: #94a3b8; font-size: 11px; font-weight: 600; text-align: center; padding: 10px; position: relative; z-index: 2;">
-            No 11-0-0 sweeps yet.<br>Everyone still has their dignity.
-        </div>
+    leaders_html = ""
+    for idx_l, t_id in enumerate(podium_leaders):
+        m = medal_tally[t_id]
+        tot_m = m["G"] + m["S"] + m["B"]
+        icon = medals_icons[idx_l][0]
+        leaders_html += f"""
+            <div style="font-size: 11.5px; margin-bottom: 4px; display: flex; justify-content: space-between;">
+                <span style="font-weight: 700; color: #0f172a;">{icon} {team_names[t_id]}</span>
+                <span style="color: #1d4ed8; font-weight: 700;">{tot_m} ({m['G']}G {m['S']}S {m['B']}B)</span>
+            </div>
         """
-    else:
-        roots = [dad for dad in daddies.keys() if dad not in all_sons]
-        if not roots and daddies:
-            roots = [list(daddies.keys())[0]]
 
-        tree_inner_html += '<ul style="margin: 0; padding: 0;">'
-        for root_id in roots:
-            tree_inner_html += render_css_tree(root_id, 0)
-        tree_inner_html += '</ul>'
+    if sweeps:
+        tree_inner_html = ""
+        for w_id, l_id, wk, sc_str in sweeps:
+            tree_inner_html += f"""
+                <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; font-size: 11.5px;">
+                    <div style="font-weight: 700; color: #1e3a8a;">👑 {team_names[w_id]}</div>
+                    <div style="color: #475569; padding-left: 12px;">↳ swept <b>{team_names[l_id]}</b> ({sc_str}, W{wk})</div>
+                </div>
+            """
+    else:
+        tree_inner_html = '<div style="font-size: 11.5px; color: #64748b; text-align: center; padding: 8px;">No clean sweeps recorded yet this season.</div>'
 
     col_3_html = f"""
-    <div style="display: flex; flex-direction: column; flex-grow: 1; gap: 8px;">
-
-        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+            <h3 style="margin: 0 0 10px 0; font-size: 14px; color: #0f172a; border-bottom: 2px solid #2563eb; padding-bottom: 6px;">🏅 Season Highs &amp; History</h3>
             <div style="overflow-y: auto; max-height: 250px; padding-right: 4px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;">
                 {podium_inner_html}
             </div>
-        </div>
-
-        {medal_bubble_html}
-
-        <div class="family-tree" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; flex-grow: 1; position: relative; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-            <div style="position: absolute; font-size: 70px; opacity: 0.04; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 0; pointer-events: none;">🌳</div>
-            <h3 style="font-size: 10px; text-transform: uppercase; color: #0f172a; margin: 0 0 6px 0; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0; position: relative; z-index: 2; text-align: center;">🌳 11-0-0 Family Tree</h3>
-            <div style="overflow: auto; flex-grow: 1; max-height: 180px; display: flex; justify-content: center; align-items: flex-start; position: relative; z-index: 2; padding-top: 8px;">
+            <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #e2e8f0;">
+                <div style="font-size: 11.5px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 6px;">👑 Overall Podium Leaders</div>
+                {leaders_html}
+            </div>
+            <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #e2e8f0;">
+                <div style="font-size: 11.5px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 6px;">🌳 {num_cats}-0-0 Family Tree</div>
                 {tree_inner_html}
             </div>
         </div>
-
-    </div>
     """
 
-    # -------------------------------------------------------------
-    # 5. HEATMAP DATA
-    # -------------------------------------------------------------
-    heatmap_data = []
-    for t_id in teams.keys():
-        row = {"Team": teams[t_id]}
+    # Stage 7: Section 4 - Roster Value Index (RVI) Team Skater MVPs (Z-Score sum across active skater cats)
+    all_week_players = []
+    for t_id, p_map in lw_player_stats.items():
+        for p_name, p_st in p_map.items():
+            all_week_players.append((t_id, p_name, p_st))
 
-        for s_id in active_stat_ids:
-            cat_title = cat_names[s_id]
-            val = lw_stats[t_id].get(s_id, 0)
-
-            if lw_gs.get(t_id, 0) < MIN_GOALIE_STARTS and is_goalie_stat(cat_title) and is_pct_stat(cat_title):
-                val = 0.0
-
-            row[cat_title] = val
-
-        heatmap_data.append(row)
-
-    cat_df = pd.DataFrame(heatmap_data).set_index("Team")
-    cat_df = cat_df[[col for col in TARGET_CATEGORIES if col in cat_df.columns]]
-
-    # -------------------------------------------------------------
-    # 6. ACTIVITY AUDIT DATA
-    # -------------------------------------------------------------
-    activity_audit_data = []
-    for t_id in teams.keys():
-        row = {"Team": teams[t_id]}
-
-        skaters = lw_sk.get(t_id, 0)
-        starts = lw_gs.get(t_id, 0)
-
-        adds = weekly_adds.get(latest_week, {}).get(t_id, {"S": 0, "G": 0})
-        s_adds = adds["S"]
-        g_adds = adds["G"]
-
-        row[f"W{latest_week} Skater Games"] = f'{skaters} <span style="font-size:10px; color:#94a3b8; font-weight:500; margin-left: 3px;">(+{s_adds} Adds)</span>'
-
-        gs_label = f'{starts} <span style="font-size:10px; color:#94a3b8; font-weight:500; margin-left: 3px;">(+{g_adds} Adds)</span>'
-        if starts < MIN_GOALIE_STARTS:
-            gs_label += ' <span style="color:#ef4444;">⚠️</span>'
-        row[f"W{latest_week} Goalie Starts"] = gs_label
-
-        activity_audit_data.append(row)
-
-    activity_df = pd.DataFrame(activity_audit_data).set_index("Team")
-
-    format_rules = {}
-    for col in cat_df.columns:
-        is_lower_better = is_stat_lower_better(col)
-
-        if is_goalie_stat(col):
-            if is_pct_stat(col):
-                format_rules[col] = lambda x: "0.000 ⚠️" if x == 0 else f"{x:.3f}"
-            elif is_lower_better:
-                format_rules[col] = lambda x: f"{x:.2f}"
-            else:
-                format_rules[col] = lambda x: f"{x:.0f}"
-        elif "Ice" in col or "ATOI" in col or "TOI" in col:
-            format_rules[col] = format_atoi
+    rvi_stats = [s for s in active_skater_stat_ids if s != "8"]
+    stat_means = {}
+    stat_stds = {}
+    for s_id in rvi_stats:
+        vals = [p[2].get(s_id, 0.0) for p in all_week_players]
+        if vals:
+            mean_v = sum(vals) / len(vals)
+            var_v = sum((x - mean_v) ** 2 for x in vals) / len(vals)
+            stat_means[s_id] = mean_v
+            stat_stds[s_id] = (var_v ** 0.5) if var_v > 1e-9 else 1.0
         else:
-            format_rules[col] = "{:.0f}"
+            stat_means[s_id] = 0.0
+            stat_stds[s_id] = 1.0
 
-    standings_style_props = [
-        {"selector": "table", "props": [("border-collapse", "collapse"), ("width", "100%")]},
-        {"selector": "th", "props": [("background-color", "#0f172a"), ("color", "#ffffff"), ("font-weight", "700"), ("padding", "8px 10px"), ("font-size", "12px"), ("text-align", "center"), ("border", "1px solid #0f172a")]},
-        {"selector": "td", "props": [("padding", "8px 10px"), ("border", "1px solid #cbd5e1"), ("color", "#0f172a"), ("font-weight", "600"), ("font-size", "12px"), ("text-align", "center")]},
-        {"selector": "td:nth-child(2)", "props": [("text-align", "left")]},
-        {"selector": "tr:nth-child(even)", "props": [("background-color", "#f8fafc")]},
-        {"selector": "tr:nth-child(odd)", "props": [("background-color", "#ffffff")]},
-    ]
+    mvp_cards_html = '<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">'
+    for r in standings_rows:
+        t_id = r["t_id"]
+        p_map = lw_player_stats.get(t_id, {})
+        scored_players = []
+        for p_name, p_st in p_map.items():
+            z_sum = sum((p_st.get(s_id, 0.0) - stat_means[s_id]) / stat_stds[s_id] for s_id in rvi_stats)
+            scored_players.append((z_sum, p_name, p_st))
+        scored_players.sort(key=lambda x: x[0], reverse=True)
+        top_skaters = scored_players[:3]
 
-    table_style_props = [
-        {"selector": "table", "props": [("border-collapse", "collapse"), ("width", "100%")]},
-        {"selector": "th", "props": [("background-color", "#0f172a"), ("color", "#ffffff"), ("font-weight", "700"), ("padding", "8px 10px"), ("font-size", "12px"), ("text-align", "center"), ("border", "1px solid #0f172a")]},
-        {"selector": "th.row_heading", "props": [("background-color", "#ffffff"), ("color", "#0f172a"), ("font-weight", "600"), ("padding", "8px 10px"), ("font-size", "12px"), ("text-align", "left"), ("border", "1px solid #cbd5e1")]},
-        {"selector": "td", "props": [("padding", "8px 10px"), ("border", "1px solid #cbd5e1"), ("color", "#0f172a"), ("font-weight", "600"), ("font-size", "12px"), ("text-align", "center")]},
-        {"selector": "tr:nth-child(even)", "props": [("background-color", "#f8fafc")]},
-        {"selector": "tr:nth-child(odd)", "props": [("background-color", "#ffffff")]},
-    ]
+        rows_p = ""
+        for rank_p, (z_val, p_name, p_st) in enumerate(top_skaters, 1):
+            g_v = int(p_st.get("13", 0))
+            a_v = int(p_st.get("14", 0))
+            sog_v = int(p_st.get("29", 0))
+            hb_v = int(p_st.get("31", 0) + p_st.get("32", 0))
+            rows_p += f"""
+                <div style="display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid #f1f5f9; font-size: 11.5px;">
+                    <div>
+                        <span style="font-weight: 700; color: #0f172a;">{rank_p}. {p_name}</span>
+                        <div style="font-size: 10.5px; color: #64748b;">{g_v}G • {a_v}A • {sog_v}SOG • {hb_v}H+B ({p_st.get('GP', 0)} GP)</div>
+                    </div>
+                    <span style="background: #eff6ff; color: #1d4ed8; font-weight: 700; padding: 2px 6px; border-radius: 4px;">{z_val:+.2f}</span>
+                </div>
+            """
+        if not rows_p:
+            rows_p = '<div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>'
 
-    weekly_html = weekly_df.style.hide(axis="index").format({"Win %": "{:.3f}"}).set_table_styles(standings_style_props).to_html()
-    season_html = season_df.style.hide(axis="index").format({"Win %": "{:.3f}"}).set_table_styles(standings_style_props).to_html()
-    heatmap_html = cat_df.style.apply(style_custom_heatmap, axis=None).format(format_rules).set_table_styles(table_style_props).to_html()
-
-    activity_audit_html = activity_df.style.set_table_styles(table_style_props).to_html(escape=False)
-
-    season_str = f"Week {completed_weeks[0]}" if len(completed_weeks) == 1 else f"Weeks {min(completed_weeks)}–{max(completed_weeks)}"
-
-    # -------------------------------------------------------------
-    # 7. GENERATE HTML REPORT
-    # -------------------------------------------------------------
-    mvp_cards_html = ""
-    for idx, row in weekly_df.iterrows():
-        t_name = row["Team"]
-        t_id = [k for k, v in teams.items() if v == t_name][0]
-        roster_rvi = team_mvps.get(t_id, [])
-
-        mvps = roster_rvi[:3]
-        vps = roster_rvi[3:6]
-        bottom_3 = roster_rvi[-3:] if len(roster_rvi) >= 9 else roster_rvi[6:]
-
-        card_html = f"""
-        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); display: flex; flex-direction: column;">
-            <h3 style="font-size: 14px; margin: 0 0 10px 0; color: #0f172a; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px;">{t_name}</h3>
-
-            <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; color: #0d9488; display: block; margin-bottom: 6px;">🔥 Most Valuable Skaters</span>
-            <ul style="margin: 0 0 12px 0; padding: 0; list-style: none;">
+        mvp_cards_html += f"""
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #{r['AP Rank']} {r['Team']}
+                </div>
+                {rows_p}
+            </div>
         """
-        for p in mvps:
-            card_html += f'<li style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-bottom: 6px; font-weight: 700; color: #1e293b;"><span style="text-overflow: ellipsis; white-space: nowrap; overflow: hidden; margin-right: 8px;">{p["name"]} <span style="color: #94a3b8; font-weight: 500;">({p["gp"]} GP)</span></span> <span style="background: #ccfbf1; color: #0f766e; padding: 2px 8px; border-radius: 12px; font-size: 10px; white-space: nowrap;">{p["rvi"]:.1f} RVI</span></li>'
+    mvp_cards_html += "</div>"
 
-        card_html += f"""
-            </ul>
-            <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; color: #64748b; display: block; margin-bottom: 6px;">⭐ Core Contributors</span>
-            <ul style="margin: 0 0 12px 0; padding: 0; list-style: none;">
-        """
-        for p in vps:
-            card_html += f'<li style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-bottom: 6px; font-weight: 600; color: #475569;"><span style="text-overflow: ellipsis; white-space: nowrap; overflow: hidden; margin-right: 8px;">{p["name"]} <span style="color: #94a3b8; font-weight: 500;">({p["gp"]} GP)</span></span> <span style="background: #f1f5f9; color: #475569; padding: 2px 8px; border-radius: 12px; font-size: 10px; white-space: nowrap;">{p["rvi"]:.1f} RVI</span></li>'
-
-        card_html += """
-            </ul>
-            <div style="flex-grow: 1;"></div>
-            <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; color: #dc2626; display: block; margin-bottom: 6px; margin-top: 4px;">📉 Lowest RVI</span>
-            <ul style="margin: 0; padding: 0; list-style: none;">
-        """
-        for p in bottom_3:
-            card_html += f'<li style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-bottom: 6px; font-weight: 600; color: #991b1b;"><span style="text-overflow: ellipsis; white-space: nowrap; overflow: hidden; margin-right: 8px;">{p["name"]} <span style="color: #fca5a5; font-weight: 500;">({p["gp"]} GP)</span></span> <span style="background: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 12px; font-size: 10px; white-space: nowrap;">{p["rvi"]:.1f} RVI</span></li>'
-
-        card_html += """
-            </ul>
-        </div>
-        """
-        mvp_cards_html += card_html
+    # Stage 8: Assemble Final HTML Report
+    min_w, max_w = min(completed_weeks), max(completed_weeks)
+    season_str = f"Week {max_w}" if min_w == max_w else f"Weeks {min_w} – {max_w}"
+    if not is_backfill and INCLUDE_IN_PROGRESS_WEEK and latest_week == current_matchup_period:
+        season_str += " (Live)"
 
     now_est = datetime.now(ZoneInfo("America/Toronto")).strftime("%b %d, %Y • %I:%M %p %Z")
 
-    handout_html = f"""
-    <!DOCTYPE html>
-    <html>
+    handout_html = f"""<!DOCTYPE html>
+<html lang="en">
     <head>
-        <meta charset="utf-8">
+        <meta charset="UTF-8">
         <meta name="viewport" content="width=1190">
         <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
         <title>{league_name} - All-Play Report</title>
@@ -1183,229 +991,61 @@ def run_league_analysis():
                 content-visibility: auto;
                 contain-intrinsic-size: 900px;
             }}
-            .family-tree ul {{
-                padding-top: 10px;
-                position: relative;
-                display: flex;
-                justify-content: center;
-                align-items: flex-start;
-                padding-left: 0;
-                margin: 0;
-                list-style: none;
-            }}
-            .family-tree li {{
-                text-align: center;
-                position: relative;
-                padding: 10px 4px 0 4px;
-            }}
-            .family-tree li::before, .family-tree li::after {{
-                content: '';
-                position: absolute;
-                top: 0;
-                right: 50%;
-                border-top: 1px solid #94a3b8;
-                width: 50%;
-                height: 10px;
-                z-index: 1;
-            }}
-            .family-tree li::after {{
-                right: auto;
-                left: 50%;
-                border-left: 1px solid #94a3b8;
-            }}
-            .family-tree li:only-child::after, .family-tree li:only-child::before {{
-                display: none;
-            }}
-            .family-tree li:only-child {{
-                padding-top: 0;
-            }}
-            .family-tree li:first-child::before, .family-tree li:last-child::after {{
-                border: 0 none;
-            }}
-            .family-tree li:last-child::before {{
-                border-right: 1px solid #94a3b8;
-                border-radius: 0 4px 0 0;
-            }}
-            .family-tree li:first-child::after {{
-                border-radius: 4px 0 0 0;
-            }}
-            .family-tree ul ul::before {{
-                content: '';
-                position: absolute;
-                top: 0;
-                left: 50%;
-                border-left: 1px solid #94a3b8;
-                width: 0;
-                height: 10px;
-                z-index: 1;
-            }}
-            .tree-node {{
-                border: 1px solid #cbd5e1;
-                padding: 4px 6px;
-                color: #0f172a;
-                font-size: 10px;
-                display: inline-block;
-                border-radius: 6px;
-                background: #ffffff;
-                position: relative;
-                z-index: 2;
-                font-weight: 600;
-                box-shadow: 0 1px 2px rgba(0,0,0,0.05);
-            }}
-            .tree-root {{
-                background: #dbeafe;
-                border-color: #3b82f6;
-                color: #1e40af;
-            }}
         </style>
     </head>
     <body style="background-color: #f1f5f9; padding: 12px; margin: 0;">
         <div id="scale-wrapper" style="width: 100%; margin: 0 auto;">
         <div id="report-card" style="font-family: 'Segoe UI', Helvetica, Arial, sans-serif; width: 1150px; margin: 0 auto; background: #ffffff; padding: 24px; border: 1px solid #cbd5e1; border-radius: 12px; box-sizing: border-box;">
+
             <!-- Header Banner -->
-            <div style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); color: #ffffff; padding: 20px 24px; border-radius: 8px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center;">
+            <div style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); color: #ffffff; padding: 18px 24px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                 <div>
-                    <h1 style="margin: 0; font-size: 24px; font-weight: 700; letter-spacing: 0.5px;">{league_name}</h1>
-                    <p style="margin: 4px 0 0 0; color: #93c5fd; font-size: 14px; font-weight: 500;">All-Play Hypothetical Matchup Analysis</p>
+                    <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: #93c5fd; font-weight: 700;">Fantasy Hockey Analytics Report</div>
+                    <h1 style="margin: 4px 0 0 0; font-size: 24px; font-weight: 800; letter-spacing: -0.3px;">{league_name}</h1>
                 </div>
                 <div style="text-align: right; background: rgba(255,255,255,0.14); padding: 8px 16px; border-radius: 6px;">
                     <span style="display: block; font-size: 11px; text-transform: uppercase; color: #cbd5e1; font-weight: 600;">Evaluation Period</span>
                     <span style="font-size: 16px; font-weight: 700; color: #ffffff;">{season_str}</span>
                     <span style="display: block; font-size: 10px; color: #93c5fd; margin-top: 3px;">Updated: {now_est}</span>
-                </div>
-            </div>
-
-            <!-- Section 1: Rigid Side-by-Side Standings -->
-            <div style="display: flex; gap: 20px; margin-bottom: 28px; flex-wrap: nowrap; width: 100%;">
-                <div style="flex: 1; width: 50%;">
-                    <h2 style="font-size: 15px; color: #0f172a; margin: 0 0 12px 0; border-bottom: 2.5px solid #3b82f6; padding-bottom: 6px; display: inline-block; font-weight: 700;">
-                        📅 Week {latest_week} Hypothetical Standings
-                    </h2>
-                    <div>
-                        {weekly_html}
-                    </div>
-                </div>
-
-                <div style="flex: 1; width: 50%;">
-                    <h2 style="font-size: 15px; color: #0f172a; margin: 0 0 12px 0; border-bottom: 2.5px solid #8b5cf6; padding-bottom: 6px; display: inline-block; font-weight: 700;">
-                        🏆 Season Cumulative Standings ({season_str})
-                    </h2>
-                    <div>
-                        {season_html}
+                    <div style="margin-top: 6px;">
+                        <select id="week-archive-select" aria-label="Select Report Week"
+                            style="background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer;">
+                            <option value="index.html">Loading Weeks...</option>
+                        </select>
                     </div>
                 </div>
             </div>
 
-            <!-- Section 2: Category Heatmap -->
-            <div style="margin-bottom: 28px; width: 100%;">
-                <h2 style="font-size: 15px; color: #0f172a; margin: 0 0 12px 0; border-bottom: 2.5px solid #22c55e; padding-bottom: 6px; display: inline-block; font-weight: 700;">🔥 Week {latest_week} Category Performance Matrix</h2>
-                <div style="width: 100%;">
-                    {heatmap_html}
-                </div>
+            <!-- Section 1: True All-Play Standings vs ESPN Standings -->
+            <div style="margin-bottom: 22px;">
+                <h2 style="margin: 0 0 10px 0; font-size: 16px; color: #0f172a;">📊 Cumulative All-Play Standings &amp; Schedule Luck</h2>
+                {standings_table_html}
             </div>
 
-            <!-- Section 2.5: League Averages Trend -->
-            <div style="margin-bottom: 28px; width: 100%;">
-                <h2 style="font-size: 15px; color: #0f172a; margin: 0 0 12px 0; border-bottom: 2.5px solid #6366f1; padding-bottom: 6px; display: inline-block; font-weight: 700;">📈 League Weekly Averages</h2>
-                <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); text-align: center;">
-                    {chart_html}
-                </div>
+            <!-- Section 2: Latest Week Category Heatmap & Trajectory Chart -->
+            <div style="margin-bottom: 22px;">
+                <h2 style="margin: 0 0 10px 0; font-size: 16px; color: #0f172a;">🔥 Week {latest_week} Category Heatmap</h2>
+                {hm_html}
             </div>
 
-            <!-- Section 3: Three-Column Layout (Audit | Awards | Podiums + Tree) -->
-            <div style="display: flex; gap: 15px; align-items: stretch; width: 100%;">
+            <div style="margin-bottom: 22px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+                {chart_html}
+            </div>
 
-                <!-- Column 1: Activity Audit (33%) -->
-                <div style="flex: 1; width: 33%; display: flex; flex-direction: column;">
-                    <h2 style="font-size: 15px; color: #0f172a; margin: 0 0 12px 0; border-bottom: 2.5px solid #eab308; padding-bottom: 6px; display: inline-block; font-weight: 700;">🏒 Activity Audit</h2>
-                    <div>
-                        {activity_audit_html}
-                    </div>
-                    <p style="font-size: 10px; color: #64748b; margin: 8px 0 0 0; line-height: 1.4;">Active lineup counts for Week {latest_week}. Pickups are listed dynamically in brackets <b>(+X)</b>, capped at 7 per week. ⚠️ (<3 Goalie Starts) forfeit Goalie % categories.</p>
-                </div>
-
-                <!-- Column 2: Weekly Awards (33%) -->
-                <div style="flex: 1; width: 33%; display: flex; flex-direction: column;">
-                    <h2 style="font-size: 15px; color: #0f172a; margin: 0 0 12px 0; border-bottom: 2.5px solid #ec4899; padding-bottom: 6px; display: inline-block; font-weight: 700;">
-                        ⭐ Week {latest_week} Honors
-                    </h2>
-                    <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); box-sizing: border-box; display: flex; flex-direction: column;">
-
-                        <div style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid #e2e8f0;">
-                            <div>
-                                <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; color: #f97316; display: block;">🔥 Offensive Powerhouse</span>
-                                <span style="font-size: 13px; font-weight: 700; color: #0f172a;">{top_offence_team}</span>
-                            </div>
-                            <span style="background: #ffedd5; color: #9a3412; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 12px;">{top_offence_val} G+A</span>
-                        </div>
-
-                        <div style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid #e2e8f0;">
-                            <div>
-                                <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; color: #dc2626; display: block;">💥 Bangers Beast</span>
-                                <span style="font-size: 13px; font-weight: 700; color: #0f172a;">{top_banger_team}</span>
-                            </div>
-                            <span style="background: #fee2e2; color: #991b1b; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 12px;">{top_banger_val} H+B</span>
-                        </div>
-
-                        <div style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid #e2e8f0;">
-                            <div>
-                                <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; color: #06b6d4; display: block;">🎯 Efficiency Expert</span>
-                                <span style="font-size: 13px; font-weight: 700; color: #0f172a;">{top_efficiency_team}</span>
-                            </div>
-                            <span style="background: #cffaff; color: #0e7490; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 12px;">{top_efficiency_val}</span>
-                        </div>
-
-                        <div style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid #e2e8f0;">
-                            <div>
-                                <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; color: #8b5cf6; display: block;">💩 Inefficiency Award</span>
-                                <span style="font-size: 13px; font-weight: 700; color: #0f172a;">{bottom_efficiency_team}</span>
-                            </div>
-                            <span style="background: #e7e5e4; color: #44403c; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 12px;">{bottom_efficiency_val}</span>
-                        </div>
-
-                        <div style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid #e2e8f0;">
-                            <div>
-                                <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; color: #3b82f6; display: block;">🧱 Brick Wall Award</span>
-                                <span style="font-size: 13px; font-weight: 700; color: #0f172a; display: block;">{top_goalie_team}</span>
-                                <span style="font-size: 8.5px; color: #64748b; font-weight: 500; margin-top: 1px; display: block;">*GPR = Goalie Perf. Rank (Avg Category Rank)</span>
-                            </div>
-                            <span style="background: #dbeafe; color: #1e40af; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 12px;">{top_goalie_val}</span>
-                        </div>
-
-                        <div style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid #e2e8f0;">
-                            <div>
-                                <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; color: #10b981; display: block;">⚡ Workhorse Award</span>
-                                <span style="font-size: 13px; font-weight: 700; color: #0f172a;">{top_workhorse_team}</span>
-                            </div>
-                            <span style="background: #d1fae5; color: #065f46; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 12px;">{top_workhorse_val}</span>
-                        </div>
-
-                        <div style="display: flex; align-items: center; justify-content: space-between;">
-                            <div>
-                                <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; color: #a855f7; display: block;">🤡 Goalie Spam Award</span>
-                                <span style="font-size: 13px; font-weight: 700; color: #0f172a;">{top_goalie_spam_team}</span>
-                            </div>
-                            <span style="background: #f3e8ff; color: #6b21a8; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 12px;">{top_goalie_spam_val}</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Column 3: Season Podiums & Family Tree (33%) -->
-                <div style="flex: 1; width: 33%; display: flex; flex-direction: column;">
-                    <h2 style="font-size: 15px; color: #0f172a; margin: 0 0 12px 0; border-bottom: 2.5px solid #14b8a6; padding-bottom: 6px; display: inline-block; font-weight: 700;">
-                        🏅 Season Highs & History
-                    </h2>
-                    {col_3_html}
-                </div>
+            <!-- Section 3: 3-Column Bottom Grid -->
+            <div style="display: grid; grid-template-columns: 1.15fr 0.95fr 1fr; gap: 16px; align-items: start;">
+                {col_1_html}
+                {col_2_html}
+                {col_3_html}
             </div>
 
             <!-- Section 4: Roster Value Index MVPs ("Second Page") -->
-            <div class="rvi-section" style="margin-top: 48px; padding-top: 24px; border-top: 2px dashed #cbd5e1; page-break-before: always; width: 100%;">
-                <h2 style="font-size: 15px; color: #0f172a; margin: 0 0 6px 0; border-bottom: 2.5px solid #14b8a6; padding-bottom: 6px; display: inline-block; font-weight: 700;">💎 Skater Roster Value Index (RVI) - Week {latest_week}</h2>
-                <p style="font-size: 11px; color: #64748b; margin: 0 0 16px 0; line-height: 1.4;">The <strong>Roster Value Index (RVI)</strong> evaluates a skater's counting stats relative exclusively to the rest of their own team, <strong>including bench players, normalized on a per-game basis</strong>. An RVI score of 100.0 means the player led their team in per-game production across every single active skater category.</p>
-                <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px;">
-                    {mvp_cards_html}
+            <div class="rvi-section" style="margin-top: 36px; padding-top: 22px; border-top: 2px dashed #cbd5e1; page-break-before: always; width: 100%;">
+                <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px;">
+                    <h2 style="margin: 0; font-size: 16px; color: #0f172a;">💎 Week {latest_week} Roster Value Index (RVI) — Team Skater MVPs</h2>
+                    <span style="font-size: 11px; color: #64748b;">Z-score sum across active counting skater categories</span>
                 </div>
+                {mvp_cards_html}
             </div>
 
         </div>
@@ -1413,22 +1053,54 @@ def run_league_analysis():
         <script>
             (function() {{
                 const CURRENT_BUILD = "__BUILD_TS__";
-                // 1. Auto-bust stale GitHub Pages / Google Sites iframe cache
-                fetch('version.json?_t=' + Date.now(), {{ cache: 'no-store' }})
+                const isArchivePage = /week-\\d+\\.html/i.test(window.location.pathname);
+
+                // 1. Auto-bust stale cache ONLY on the live index.html page
+                if (!isArchivePage) {{
+                    fetch('version.json?_t=' + Date.now(), {{ cache: 'no-store' }})
+                        .then(function(r) {{ return r.ok ? r.json() : null; }})
+                        .then(function(data) {{
+                            if (data && data.v && data.v !== CURRENT_BUILD && CURRENT_BUILD.indexOf('BUILD_TS') === -1) {{
+                                const url = new URL(window.location.href);
+                                url.searchParams.set('v', data.v);
+                                window.location.replace(url.toString());
+                            }}
+                        }})
+                        .catch(function() {{}});
+                }}
+
+                // 2. Populate the Week Archive Dropdown from manifest.json
+                fetch('manifest.json?_t=' + Date.now(), {{ cache: 'no-store' }})
                     .then(function(r) {{ return r.ok ? r.json() : null; }})
-                    .then(function(data) {{
-                        if (data && data.v && data.v !== CURRENT_BUILD && CURRENT_BUILD.indexOf('BUILD_TS') === -1) {{
-                            const url = new URL(window.location.href);
-                            url.searchParams.set('v', data.v);
-                            window.location.replace(url.toString());
-                        }}
+                    .then(function(manifest) {{
+                        const sel = document.getElementById('week-archive-select');
+                        if (!sel || !manifest || !manifest.weeks) return;
+                        sel.innerHTML = '';
+                        const currentFile = window.location.pathname.split('/').pop() || 'index.html';
+
+                        const liveOpt = document.createElement('option');
+                        liveOpt.value = 'index.html';
+                        liveOpt.textContent = '🟢 Live Current (Week ' + manifest.live_week + ')';
+                        if (!isArchivePage) liveOpt.selected = true;
+                        sel.appendChild(liveOpt);
+
+                        manifest.weeks.forEach(function(w) {{
+                            if (w === manifest.live_week) return;
+                            const opt = document.createElement('option');
+                            opt.value = 'week-' + w + '.html';
+                            opt.textContent = '📁 Week ' + w + ' Final Report';
+                            if (currentFile.toLowerCase() === ('week-' + w + '.html')) opt.selected = true;
+                            sel.appendChild(opt);
+                        }});
+
+                        sel.addEventListener('change', function() {{
+                            window.location.href = this.value + '?_t=' + Date.now();
+                        }});
                     }})
                     .catch(function() {{}});
 
-                // 2. Zero-GPU-texture scaling ONLY inside Google Sites iframe
-                // Never uses transform: scale() so iOS WebKit never allocates giant GPU layers
+                // 3. Zero-GPU-texture scaling inside Google Sites iframe
                 const inIframe = (window.self !== window.top);
-                let initialScaled = false;
                 function fitIframeOnce() {{
                     if (!inIframe) return;
                     const card = document.getElementById('report-card');
@@ -1439,7 +1111,6 @@ def run_league_analysis():
                     }} else {{
                         card.style.zoom = '1';
                     }}
-                    initialScaled = true;
                 }}
                 window.addEventListener('load', fitIframeOnce);
                 window.addEventListener('orientationchange', function() {{
@@ -1448,17 +1119,86 @@ def run_league_analysis():
             }})();
         </script>
     </body>
-    </html>
-    """
+</html>
+"""
 
+    plt.close("all")
     build_ts = str(int(datetime.now().timestamp()))
+    final_html = handout_html.replace("__BUILD_TS__", build_ts)
+
+    os.makedirs("archive", exist_ok=True)
     os.makedirs("public", exist_ok=True)
+
+    archive_week_path = os.path.join("archive", f"week-{latest_week}.html")
+    with open(archive_week_path, "w", encoding="utf-8") as f:
+        f.write(final_html)
+
+    if is_backfill:
+        print(f"Backfilled historical report: {archive_week_path}")
+        return current_matchup_period, completed_weeks
+
+    return current_matchup_period, completed_weeks, final_html, latest_week, build_ts, now_est
+
+
+def build_all_reports_with_backfill():
+    # Preload league data & cache daily boxscore API calls across backfills so Run #1 finishes fast!
+    preloaded_general = fetch_espn_data({"view": ["mTeam", "mMatchupScore", "mSettings", "mStandings"]})
+    shared_activity_cache = {}
+    shared_tx_cache = {}
+
+    live_result = run_league_analysis(
+        preloaded_general=preloaded_general,
+        activity_cache=shared_activity_cache,
+        tx_cache=shared_tx_cache,
+        max_week_cutoff=None,
+        is_backfill=False,
+    )
+    if len(live_result) != 6:
+        print("Live report returned no completed weeks.")
+        return
+
+    current_matchup_period, completed_weeks, live_html, live_week, build_ts, now_est = live_result
+
+    # Backfill any missing historical weeks (< live_week) reusing cached daily boxscores
+    historical_weeks = [w for w in sorted(completed_weeks) if w < live_week]
+    for past_w in historical_weeks:
+        past_archive_file = os.path.join("archive", f"week-{past_w}.html")
+        if not os.path.exists(past_archive_file):
+            print(f"Missing archive for Week {past_w} — generating backfill snapshot...")
+            run_league_analysis(
+                preloaded_general=preloaded_general,
+                activity_cache=shared_activity_cache,
+                tx_cache=shared_tx_cache,
+                max_week_cutoff=past_w,
+                is_backfill=True,
+            )
+
+    # Copy all archived week-X.html files into public/ for GitHub Pages
+    archived_week_nums = []
+    for filepath in glob.glob(os.path.join("archive", "week-*.html")):
+        filename = os.path.basename(filepath)
+        shutil.copy2(filepath, os.path.join("public", filename))
+        try:
+            w_num = int(filename.replace("week-", "").replace(".html", ""))
+            archived_week_nums.append(w_num)
+        except ValueError:
+            pass
+
+    archived_week_nums = sorted(set(archived_week_nums), reverse=True)
+
     output_path = os.path.join("public", "index.html")
     with open(output_path, "w", encoding="utf-8") as f:
-        f.write(handout_html.replace("__BUILD_TS__", build_ts))
+        f.write(live_html)
+
     with open(os.path.join("public", "version.json"), "w", encoding="utf-8") as f:
         f.write(f'{{"v": "{build_ts}"}}')
-    print(f"Report generated at {output_path} ({now_est})")
 
-# Run analysis
-run_league_analysis()
+    manifest_data = {"live_week": live_week, "weeks": archived_week_nums}
+    with open(os.path.join("public", "manifest.json"), "w", encoding="utf-8") as f:
+        json.dump(manifest_data, f)
+
+    print(f"Live report ready at {output_path} (Week {live_week}). Total weeks archived: {len(archived_week_nums)} ({now_est})")
+
+
+if __name__ == "__main__":
+    build_all_reports_with_backfill()
