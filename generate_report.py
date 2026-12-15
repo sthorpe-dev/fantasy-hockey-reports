@@ -7,12 +7,12 @@ import shutil
 import urllib.parse
 from datetime import datetime
 from zoneinfo import ZoneInfo
-
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 import requests
+import warnings
 
 # Suppress minor Matplotlib warnings
 warnings.filterwarnings("ignore", module="matplotlib")
