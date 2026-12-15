@@ -1,18 +1,21 @@
 import base64
-import glob
 import io
 import json
 import os
-import shutil
 import urllib.parse
+import warnings
 from datetime import datetime
+from itertools import combinations
 from zoneinfo import ZoneInfo
+
+warnings.filterwarnings("ignore", module="matplotlib")
+
 import matplotlib
 matplotlib.use("Agg")
+import matplotlib.colors as colors
 import matplotlib.pyplot as plt
 import pandas as pd
 import requests
-import warnings
 
 # Suppress minor Matplotlib warnings
 warnings.filterwarnings("ignore", module="matplotlib")
