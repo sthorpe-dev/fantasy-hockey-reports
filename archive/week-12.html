@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=1190">
+        <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+        <title>Throwing Empty Nets at MacKinnon - All-Play Report</title>
+        <style>
+            *, *::before, *::after {
+                -webkit-text-size-adjust: none !important;
+                text-size-adjust: none !important;
+            }
+            html, body {
+                margin: 0;
+                padding: 0;
+                background-color: #f1f5f9;
+            }
+            .rvi-section {
+                content-visibility: auto;
+                contain-intrinsic-size: 900px;
+            }
+            .family-tree ul {
+                padding-top: 14px;
+                position: relative;
+                display: flex;
+                justify-content: center;
+                padding-left: 0;
+                margin: 0;
+                list-style: none;
+            }
+            .family-tree > ul {
+                padding-top: 0;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+            .family-tree li {
+                text-align: center;
+                list-style-type: none;
+                position: relative;
+                padding: 14px 4px 0 4px;
+            }
+            .family-tree > ul > li {
+                padding-top: 0;
+            }
+            .family-tree li::before, .family-tree li::after {
+                content: '';
+                position: absolute;
+                top: 0;
+                right: 50%;
+                border-top: 1.5px solid #94a3b8;
+                width: 50%;
+                height: 14px;
+            }
+            .family-tree li::after {
+                right: auto;
+                left: 50%;
+                border-left: 1.5px solid #94a3b8;
+            }
+            .family-tree li:only-child::after, .family-tree li:only-child::before {
+                display: none;
+            }
+            .family-tree li:only-child {
+                padding-top: 0;
+            }
+            .family-tree li:first-child::before, .family-tree li:last-child::after {
+                border: 0 none;
+            }
+            .family-tree li:last-child::before {
+                border-right: 1.5px solid #94a3b8;
+                border-radius: 0 4px 0 0;
+            }
+            .family-tree li:first-child::after {
+                border-radius: 4px 0 0 0;
+            }
+            .family-tree ul ul::before {
+                content: '';
+                position: absolute;
+                top: 0;
+                left: 50%;
+                border-left: 1.5px solid #94a3b8;
+                width: 0;
+                height: 14px;
+            }
+            .family-tree .tree-node {
+                border: 1px solid #cbd5e1;
+                padding: 4px 7px;
+                color: #0f172a;
+                background: #f8fafc;
+                font-size: 10.5px;
+                font-weight: 700;
+                display: inline-block;
+                border-radius: 5px;
+                line-height: 1.25;
+            }
+            .family-tree .tree-node.king {
+                background: #eff6ff;
+                border-color: #93c5fd;
+                color: #1e3a8a;
+            }
+        </style>
+    </head>
+    <body style="background-color: #f1f5f9; padding: 12px; margin: 0;">
+        <div id="scale-wrapper" style="width: 100%; margin: 0 auto;">
+        <div id="report-card" style="font-family: 'Segoe UI', Helvetica, Arial, sans-serif; width: 1150px; margin: 0 auto; background: #ffffff; padding: 24px; border: 1px solid #cbd5e1; border-radius: 12px; box-sizing: border-box;">
+
+            <!-- Header Banner -->
+            <div style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); color: #ffffff; padding: 18px 24px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                <div>
+                    <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: #93c5fd; font-weight: 700;">Fantasy Hockey Analytics Report</div>
+                    <h1 style="margin: 4px 0 0 0; font-size: 24px; font-weight: 800; letter-spacing: -0.3px;">Throwing Empty Nets at MacKinnon</h1>
+                </div>
+                <div style="text-align: right; background: rgba(255,255,255,0.14); padding: 8px 16px; border-radius: 6px;">
+                    <span style="display: block; font-size: 11px; text-transform: uppercase; color: #cbd5e1; font-weight: 600;">Evaluation Period</span>
+                    <span style="font-size: 16px; font-weight: 700; color: #ffffff;">Weeks 1 – 12 (Live)</span>
+                    <span style="display: block; font-size: 10px; color: #93c5fd; margin-top: 3px;">Updated: Dec 15, 2026 • 10:10 AM EST</span>
+                    <div style="margin-top: 6px;">
+                        <select id="week-archive-select" aria-label="Select Report Week"
+                            style="background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer;">
+                            <option value="index.html">Loading Weeks...</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 1: All-Play Standings -->
+            <div style="margin-bottom: 22px;">
+                <h2 style="margin: 0 0 10px 0; font-size: 16px; color: #0f172a;">📊 Cumulative All-Play Standings</h2>
+                
+    <table style="width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: center;">
+        <thead>
+            <tr style="background: #0f172a; color: #f8fafc; font-size: 11px; text-transform: uppercase;">
+                <th style="padding: 8px 6px; text-align: center;">Rank</th>
+                <th style="padding: 8px 10px; text-align: left;">Team</th>
+                <th style="padding: 8px 6px;">All-Play Record</th>
+                <th style="padding: 8px 6px;">All-Play Win %</th>
+                <th style="padding: 8px 6px;">ESPN Record</th>
+                <th style="padding: 8px 6px;">ESPN Win %</th>
+                <th style="padding: 8px 6px;">W12 All-Play</th>
+                <th style="padding: 8px 6px;">W12 Win %</th>
+            </tr>
+        </thead>
+        <tbody>
+    
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#1</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">Ivan Demigod</td>
+                <td style="padding: 7px 6px; color: #334155;">64-7-149</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">63.0%</td>
+                <td style="padding: 7px 6px; color: #334155;">3-8-0</td>
+                <td style="padding: 7px 6px; color: #334155;">27.3%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#2</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">Death by a Thousand Pucks</td>
+                <td style="padding: 7px 6px; color: #334155;">52-17-151</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">58.0%</td>
+                <td style="padding: 7px 6px; color: #334155;">8-2-1</td>
+                <td style="padding: 7px 6px; color: #334155;">77.3%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#3</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">Ayden's Awesome Team</td>
+                <td style="padding: 7px 6px; color: #334155;">49-17-154</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">57.3%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-11-0</td>
+                <td style="padding: 7px 6px; color: #334155;">0.0%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#4</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">Dumping Goalies</td>
+                <td style="padding: 7px 6px; color: #334155;">45-19-156</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">55.9%</td>
+                <td style="padding: 7px 6px; color: #334155;">5-6-0</td>
+                <td style="padding: 7px 6px; color: #334155;">45.5%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#5</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">Joe Louis Popcorn </td>
+                <td style="padding: 7px 6px; color: #334155;">43-24-153</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">54.3%</td>
+                <td style="padding: 7px 6px; color: #334155;">7-4-0</td>
+                <td style="padding: 7px 6px; color: #334155;">63.6%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#6</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">Captain Levi</td>
+                <td style="padding: 7px 6px; color: #334155;">38-31-151</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">51.6%</td>
+                <td style="padding: 7px 6px; color: #334155;">7-2-2</td>
+                <td style="padding: 7px 6px; color: #334155;">72.7%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#7</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">Battle of Ontario </td>
+                <td style="padding: 7px 6px; color: #334155;">34-29-157</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">51.1%</td>
+                <td style="padding: 7px 6px; color: #334155;">7-4-0</td>
+                <td style="padding: 7px 6px; color: #334155;">63.6%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#8</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">Roopsy Daisy</td>
+                <td style="padding: 7px 6px; color: #334155;">27-38-155</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">47.5%</td>
+                <td style="padding: 7px 6px; color: #334155;">8-2-1</td>
+                <td style="padding: 7px 6px; color: #334155;">77.3%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#9</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">Very Good Kookies</td>
+                <td style="padding: 7px 6px; color: #334155;">12-50-158</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">41.4%</td>
+                <td style="padding: 7px 6px; color: #334155;">3-7-1</td>
+                <td style="padding: 7px 6px; color: #334155;">31.8%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#10</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">Mariah's Team</td>
+                <td style="padding: 7px 6px; color: #334155;">11-53-156</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">40.5%</td>
+                <td style="padding: 7px 6px; color: #334155;">5-6-0</td>
+                <td style="padding: 7px 6px; color: #334155;">45.5%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#11</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">The Last Leaf</td>
+                <td style="padding: 7px 6px; color: #334155;">10-53-157</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">40.2%</td>
+                <td style="padding: 7px 6px; color: #334155;">7-3-1</td>
+                <td style="padding: 7px 6px; color: #334155;">68.2%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 7px 6px; font-weight: 700; color: #1e3a8a;">#12</td>
+                <td style="padding: 7px 10px; text-align: left; font-weight: 600; color: #0f172a;">Hat Trick Swayze</td>
+                <td style="padding: 7px 6px; color: #334155;">7-54-159</td>
+                <td style="padding: 7px 6px; font-weight: 700; color: #0f172a;">39.3%</td>
+                <td style="padding: 7px 6px; color: #334155;">3-8-0</td>
+                <td style="padding: 7px 6px; color: #334155;">27.3%</td>
+                <td style="padding: 7px 6px; color: #334155;">0-0-110</td>
+                <td style="padding: 7px 6px; font-weight: 600; color: #1d4ed8;">50.0%</td>
+            </tr>
+        </tbody></table>
+            </div>
+
+            <!-- Section 2: Latest Week Category Heatmap & Trajectory Chart -->
+            <div style="margin-bottom: 22px;">
+                <h2 style="margin: 0 0 10px 0; font-size: 16px; color: #0f172a;">🔥 Week 12 Category Heatmap</h2>
+                
+    <table style="width: 100%; border-collapse: collapse; font-size: 12px; text-align: center;">
+        <thead>
+            <tr style="background: #1e293b; color: #f8fafc; font-size: 11px;">
+                <th style="padding: 7px 10px; text-align: left;">Team</th>
+    <th style="padding: 7px 5px;">G</th><th style="padding: 7px 5px;">A</th><th style="padding: 7px 5px;">PTS</th><th style="padding: 7px 5px;">DEF</th><th style="padding: 7px 5px;">SOG</th><th style="padding: 7px 5px;">HIT</th><th style="padding: 7px 5px;">BLK</th><th style="padding: 7px 5px;">W</th><th style="padding: 7px 5px;">SV%</th><th style="padding: 7px 5px;">SV</th></tr></thead><tbody><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">Ivan Demigod</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">Death by a Thousand Pucks</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">Ayden's Awesome Team</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">Dumping Goalies</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">Joe Louis Popcorn </td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">Captain Levi</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">Battle of Ontario </td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">Roopsy Daisy</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">Very Good Kookies</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">Mariah's Team</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">The Last Leaf</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr><tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 6px 10px; text-align: left; font-weight: 600; color: #0f172a; background: #f8fafc;">Hat Trick Swayze</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: rgb(255,255,255); color: #0f172a; font-weight: 600;">0</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td><td style="padding: 6px 5px; background: #fef2f2; color: #991b1b; font-size: 11px;">⚠️ &lt;3 GS</td></tr></tbody></table>
+            </div>
+
+            <div style="margin-bottom: 22px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+                <img src="data:image/webp;base64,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" decoding="async" style="max-width: 100%; height: auto; border-radius: 8px; display: block; margin: 0 auto;">
+            </div>
+
+            <!-- Section 3: 3-Column Bottom Grid -->
+            <div style="display: grid; grid-template-columns: 1.15fr 0.95fr 1fr; gap: 16px; align-items: start;">
+                
+        <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+            <h3 style="margin: 0 0 10px 0; font-size: 14px; color: #0f172a; border-bottom: 2px solid #0f172a; padding-bottom: 6px;">📈 Activity Audit</h3>
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                <thead>
+                    <tr style="background: #0f172a; color: #ffffff; font-size: 11px;">
+                        <th style="padding: 6px 8px; text-align: left;">Team</th>
+                        <th style="padding: 6px 6px;">W12 Skater Games</th>
+                        <th style="padding: 6px 6px;">W12 Goalie Starts</th>
+                    </tr>
+                </thead>
+                <tbody>
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">Captain Levi</td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+1 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">Joe Louis Popcorn </td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+3 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">Battle of Ontario </td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+1 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">Dumping Goalies</td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">Roopsy Daisy</td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+1 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">Mariah's Team</td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+3 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">The Last Leaf</td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">Ivan Demigod</td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">Death by a Thousand Pucks</td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">Very Good Kookies</td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+2 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        
+            <tr style="background: #ffffff; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">Hat Trick Swayze</td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        
+            <tr style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 6px 8px; font-weight: 600; color: #0f172a; text-align: left;">Ayden's Awesome Team</td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span></td>
+                <td style="padding: 6px 6px; text-align: center;"><b>0</b> <span style="color: #94a3b8; font-size: 11px;">(+0 Adds)</span><div style="font-size: 11px; margin-top: 2px;">⚠️</div></td>
+            </tr>
+        </tbody>
+            </table>
+            <p style="font-size: 10.5px; color: #64748b; margin: 8px 0 0 0;">Active lineup counts for Week 12. Pickups are listed dynamically in brackets (+X), capped at 7 per week.</p>
+        </div>
+    
+                
+        <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+            <h3 style="margin: 0 0 10px 0; font-size: 14px; color: #0f172a; border-bottom: 2px solid #eab308; padding-bottom: 6px;">⭐ Week 12 Honors</h3>
+            
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #fff7ed; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;">
+            <div style="padding-right: 6px;">
+                <div style="font-size: 10.5px; font-weight: 800; color: #c2410c; text-transform: uppercase;">🔥 Offensive Powerhouse</div>
+                <div style="font-size: 12.5px; font-weight: 700; color: #0f172a; margin-top: 2px;">Captain Levi</div>
+                
+            </div>
+            <div style="background: #ffedd5; color: #c2410c; font-weight: 700; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; text-align: right; white-space: nowrap;">0 G+A</div>
+        </div>
+        
+            
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #fef2f2; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;">
+            <div style="padding-right: 6px;">
+                <div style="font-size: 10.5px; font-weight: 800; color: #b91c1c; text-transform: uppercase;">💥 Bangers Beast</div>
+                <div style="font-size: 12.5px; font-weight: 700; color: #0f172a; margin-top: 2px;">Captain Levi</div>
+                
+            </div>
+            <div style="background: #fee2e2; color: #b91c1c; font-weight: 700; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; text-align: right; white-space: nowrap;">0 H+B</div>
+        </div>
+        
+            
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #ecfeff; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;">
+            <div style="padding-right: 6px;">
+                <div style="font-size: 10.5px; font-weight: 800; color: #0e7490; text-transform: uppercase;">🎯 Efficiency Expert</div>
+                <div style="font-size: 12.5px; font-weight: 700; color: #0f172a; margin-top: 2px;">Captain Levi</div>
+                
+            </div>
+            <div style="background: #cffafe; color: #0e7490; font-weight: 700; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; text-align: right; white-space: nowrap;">0.00 G+A/GP</div>
+        </div>
+        
+            
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #f8fafc; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;">
+            <div style="padding-right: 6px;">
+                <div style="font-size: 10.5px; font-weight: 800; color: #64748b; text-transform: uppercase;">💩 Inefficiency Award</div>
+                <div style="font-size: 12.5px; font-weight: 700; color: #0f172a; margin-top: 2px;">Captain Levi</div>
+                
+            </div>
+            <div style="background: #e2e8f0; color: #64748b; font-weight: 700; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; text-align: right; white-space: nowrap;">0.00 G+A/GP</div>
+        </div>
+        
+            
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #eff6ff; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;">
+            <div style="padding-right: 6px;">
+                <div style="font-size: 10.5px; font-weight: 800; color: #1d4ed8; text-transform: uppercase;">🧱 Brick Wall Award</div>
+                <div style="font-size: 12.5px; font-weight: 700; color: #0f172a; margin-top: 2px;">No Qualifier (<3 GS)</div>
+                <div style="font-size: 9px; color: #94a3b8; margin-top: 2px;">Avg Goalie Category Rank (Min 3 GS)</div>
+            </div>
+            <div style="background: #dbeafe; color: #1d4ed8; font-weight: 700; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; text-align: right; white-space: nowrap;">--</div>
+        </div>
+        
+            
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #f0fdf4; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;">
+            <div style="padding-right: 6px;">
+                <div style="font-size: 10.5px; font-weight: 800; color: #15803d; text-transform: uppercase;">⚡ Workhorse Award</div>
+                <div style="font-size: 12.5px; font-weight: 700; color: #0f172a; margin-top: 2px;">Captain Levi</div>
+                
+            </div>
+            <div style="background: #dcfce7; color: #15803d; font-weight: 700; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; text-align: right; white-space: nowrap;">0 Active Games</div>
+        </div>
+        
+            
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #faf5ff; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;">
+            <div style="padding-right: 6px;">
+                <div style="font-size: 10.5px; font-weight: 800; color: #7e22ce; text-transform: uppercase;">🤡 Goalie Spam Award</div>
+                <div style="font-size: 12.5px; font-weight: 700; color: #0f172a; margin-top: 2px;">Captain Levi</div>
+                
+            </div>
+            <div style="background: #f3e8ff; color: #7e22ce; font-weight: 700; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; text-align: right; white-space: nowrap;">0 GS+Adds</div>
+        </div>
+        
+        </div>
+    
+                
+        <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+            <h3 style="margin: 0 0 10px 0; font-size: 14px; color: #0f172a; border-bottom: 2px solid #2563eb; padding-bottom: 6px;">🏅 Season Highs &amp; History</h3>
+            <div style="overflow-y: auto; max-height: 250px; padding-right: 4px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;">
+                <div style="margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9;"><div style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; margin-bottom: 4px;">🏆 Goals</div>
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥇 Death by a Thousand Pucks <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">3</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥈 Joe Louis Popcorn  <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">2</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥉 Dumping Goalies <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">2</span>
+                </div>
+            </div><div style="margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9;"><div style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; margin-bottom: 4px;">🏆 Assists</div>
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥇 Ivan Demigod <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">5</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥈 Captain Levi <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">4</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥉 Joe Louis Popcorn  <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">2</span>
+                </div>
+            </div><div style="margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9;"><div style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; margin-bottom: 4px;">🏆 Points</div>
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥇 Ivan Demigod <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">7</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥈 Captain Levi <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">5</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥉 Death by a Thousand Pucks <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">5</span>
+                </div>
+            </div><div style="margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9;"><div style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; margin-bottom: 4px;">🏆 Defensemen Points</div>
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥇 Death by a Thousand Pucks <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">5</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥈 Ivan Demigod <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">3</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥉 Roopsy Daisy <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">2</span>
+                </div>
+            </div><div style="margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9;"><div style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; margin-bottom: 4px;">🏆 Shots on Goal</div>
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥇 Dumping Goalies <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">20</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥈 Ayden's Awesome Team <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">20</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥉 Battle of Ontario  <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">18</span>
+                </div>
+            </div><div style="margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9;"><div style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; margin-bottom: 4px;">🏆 Hits</div>
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥇 Mariah's Team <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">16</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥈 Joe Louis Popcorn  <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">14</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥉 Ivan Demigod <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">14</span>
+                </div>
+            </div><div style="margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9;"><div style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; margin-bottom: 4px;">🏆 Blocked Shots</div>
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥇 Ayden's Awesome Team <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">10</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥈 Dumping Goalies <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">6</span>
+                </div>
+            
+                <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                    <span style="color: #0f172a; font-weight: 600;">🥉 Ivan Demigod <span style="color: #94a3b8; font-weight: 400;">(W1)</span></span>
+                    <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 700; color: #0f172a;">6</span>
+                </div>
+            </div>
+            </div>
+            <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #e2e8f0;">
+                <div style="font-size: 11.5px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 8px; text-align: center;">👑 Overall Podium Leaders</div>
+                
+            <div style="text-align: center; margin-bottom: 8px;">
+                <div style="font-size: 12px; font-weight: 700; color: #0f172a;">🥇 Ivan Demigod</div>
+                <div style="font-size: 11.5px; font-weight: 700; color: #1d4ed8;">5 (2G 1S 2B)</div>
+            </div>
+        <div style="display: flex; justify-content: space-around; gap: 6px;">
+                <div style="text-align: center; flex: 1;">
+                    <div style="font-size: 11px; font-weight: 700; color: #0f172a;">🥈 Death by a Thousand Pucks</div>
+                    <div style="font-size: 10.5px; font-weight: 700; color: #1d4ed8;">3 (2G 0S 1B)</div>
+                </div>
+            
+                <div style="text-align: center; flex: 1;">
+                    <div style="font-size: 11px; font-weight: 700; color: #0f172a;">🥉 Dumping Goalies</div>
+                    <div style="font-size: 10.5px; font-weight: 700; color: #1d4ed8;">3 (1G 1S 1B)</div>
+                </div>
+            </div>
+            </div>
+            <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid #e2e8f0;">
+                <div style="font-size: 11.5px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 8px; text-align: center;">🌳 10-0-0 Family Tree</div>
+                <div style="font-size: 11.5px; color: #64748b; text-align: center; padding: 8px;">No sweeps recorded yet.</div>
+            </div>
+        </div>
+    
+            </div>
+
+            <!-- Section 4: Roster Value Index MVPs ("Second Page") -->
+            <div class="rvi-section" style="margin-top: 36px; padding-top: 22px; border-top: 2px dashed #cbd5e1; page-break-before: always; width: 100%;">
+                <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px;">
+                    <h2 style="margin: 0; font-size: 16px; color: #0f172a;">💎 Week 12 Roster Value Index (RVI) — Team Skater MVPs</h2>
+                    <span style="font-size: 11px; color: #64748b;">Z-score sum across active counting skater categories</span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #1 Ivan Demigod
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #2 Death by a Thousand Pucks
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #3 Ayden's Awesome Team
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #4 Dumping Goalies
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #5 Joe Louis Popcorn 
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #6 Captain Levi
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #7 Battle of Ontario 
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #8 Roopsy Daisy
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #9 Very Good Kookies
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #10 Mariah's Team
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #11 The Last Leaf
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        
+            <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px;">
+                <div style="font-size: 12.5px; font-weight: 800; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
+                    #12 Hat Trick Swayze
+                </div>
+                <div style="font-size: 11.5px; color: #94a3b8; padding: 6px 0;">No active skater stats recorded yet.</div>
+            </div>
+        </div>
+            </div>
+
+        </div>
+        </div>
+        <script>
+            (function() {
+                const CURRENT_BUILD = "1797347406";
+                const isArchivePage = /week-\d+\.html/i.test(window.location.pathname);
+
+                if (!isArchivePage) {
+                    fetch('version.json?_t=' + Date.now(), { cache: 'no-store' })
+                        .then(function(r) { return r.ok ? r.json() : null; })
+                        .then(function(data) {
+                            if (data && data.v && data.v !== CURRENT_BUILD && CURRENT_BUILD.indexOf('BUILD_TS') === -1) {
+                                const url = new URL(window.location.href);
+                                url.searchParams.set('v', data.v);
+                                window.location.replace(url.toString());
+                            }
+                        })
+                        .catch(function() {});
+                }
+
+                fetch('manifest.json?_t=' + Date.now(), { cache: 'no-store' })
+                    .then(function(r) { return r.ok ? r.json() : null; })
+                    .then(function(manifest) {
+                        const sel = document.getElementById('week-archive-select');
+                        if (!sel || !manifest || !manifest.weeks) return;
+                        sel.innerHTML = '';
+                        const currentFile = window.location.pathname.split('/').pop() || 'index.html';
+
+                        const liveOpt = document.createElement('option');
+                        liveOpt.value = 'index.html';
+                        liveOpt.textContent = '🟢 Live Current (Week ' + manifest.live_week + ')';
+                        if (!isArchivePage) liveOpt.selected = true;
+                        sel.appendChild(liveOpt);
+
+                        manifest.weeks.forEach(function(w) {
+                            if (w === manifest.live_week) return;
+                            const opt = document.createElement('option');
+                            opt.value = 'week-' + w + '.html';
+                            opt.textContent = '📁 Week ' + w + ' Final Report';
+                            if (currentFile.toLowerCase() === ('week-' + w + '.html')) opt.selected = true;
+                            sel.appendChild(opt);
+                        });
+
+                        sel.addEventListener('change', function() {
+                            window.location.href = this.value + '?_t=' + Date.now();
+                        });
+                    })
+                    .catch(function() {});
+
+                const inIframe = (window.self !== window.top);
+                function fitIframeOnce() {
+                    if (!inIframe) return;
+                    const card = document.getElementById('report-card');
+                    if (!card) return;
+                    const frameW = document.documentElement.clientWidth - 16;
+                    if (frameW > 0 && frameW < 1150) {
+                        card.style.zoom = (frameW / 1150).toFixed(4);
+                    } else {
+                        card.style.zoom = '1';
+                    }
+                }
+                window.addEventListener('load', fitIframeOnce);
+                window.addEventListener('orientationchange', function() {
+                    setTimeout(fitIframeOnce, 300);
+                });
+            })();
+        </script>
+    </body>
+</html>
